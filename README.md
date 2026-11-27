@@ -16,6 +16,9 @@ not affiliated with or endorsed by Buchla USA or Tiptop Audio. Several
 behaviours that the hardware manual leaves undocumented were verified on an
 actual 248t (with thanks to the demonstrations of Stazma the Junglechrist).
 
+For a code-level map of the two runtime adapters, shared core, module hierarchy,
+and selected state transitions, see the [SpaceTime code architecture](docs/architecture.html).
+
 ## Preview status and safety
 
 SpaceTime 2.0.0 is currently a release candidate and is not yet distributed
@@ -58,9 +61,8 @@ preview package with the same version number.
 
 | Module | HP | Role |
 |---|---|---|
-| **PROGRAM** | 18 | The programming section: stage select, voltage/time/mode modifiers, pulses, Clear, presets + key/scale, external inputs A–D, poly output |
+| **PROGRAM** | 20 | The programming section: stage select, voltage/time/mode modifiers, FREE/SYNC timing, pulses, Clear, presets + key/scale, external inputs A–D, poly output |
 | **STAGE4** | 10 | Four stages: voltage slider, time slider, LED cluster. Chain up to 16 blocks (4–64 stages) |
-| **STAGE TIME** | 10 | Selects Free or Sync timing for the PROGRAM-selected stage; the STAGE4 time slider chooses its note division |
 | **HEAD** | 12 | One function generator: transport, addressing, direction, clocking, full output complement. Chain up to 8 |
 | **HEAD ALL** | 10 | Common transport, playback modes and normalled CV inputs for every connected HEAD |
 | **MIDI** | 4 | Transparent controller/MIDI gateway between HEAD and PROGRAM; configurable HEAD start, PROGRAM, and Stage MIDI channels |
@@ -92,19 +94,20 @@ broken.
 
 ### Per-stage synchronized timing
 
-STAGE TIME sets the currently selected PROGRAM stage to **FREE** or **SYNC**.
-In SYNC mode, that stage's existing STAGE4 time slider selects one of nine
-divisions from `1/64` at the bottom through `4/1` at the top; its readout
-displays the selected division and note symbol in VCV Rack. The selected HEAD
-supplies the clock source. When a stage is FREE,
+PROGRAM's FREE/SYNC spring switch, beside QUANTIZE, sets the currently selected
+stage's timing mode. In SYNC mode, that stage's existing STAGE4 time slider
+selects one of nine divisions from `1/64` at the bottom through `4/1` at the
+top; its readout displays the selected division and note symbol in VCV Rack.
+The selected HEAD supplies the clock source. When a stage is FREE,
 the slider and the stage's time-range property retain their normal meaning.
 With an Internal-clock HEAD, SYNC scales the slider-derived free interval by
 the selected division factor. Addressing remains stage-for-stage and does not
 stretch the address range by note duration.
 
-Stage Time mode edits follow PROGRAM's normal apply-to-all behavior: arming
+FREE/SYNC edits follow PROGRAM's normal apply-to-all behavior: arming
 **Apply next edit to ALL stages** (the count display shows `AL`) or holding
-MIDI CC 92 applies FREE/SYNC to all stages.
+MIDI CC 92 applies FREE/SYNC to all stages. The former VCV StageTime sidecar is
+retired; the MetaModule sidecar remains until its UI is adapted separately.
 
 ### Panel theme
 

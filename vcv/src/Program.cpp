@@ -5,8 +5,8 @@
 #include "ProgramLogic.hpp"
 #include "PresetRow.hpp"
 #include "NativeModuleContracts.hpp"
-#include "MMBus.hpp"
 #include "PulseTimeQuantity.hpp"
+#include <atomic>
 
 // ============================================================================
 // PROGRAM — WP7 integrated.
@@ -29,30 +29,32 @@ constexpr float CLEAR_X = 43.f;
 constexpr float PULSE1_X = 55.f;
 constexpr float PULSE2_X = 67.f;
 constexpr float VOLT_Y = 42.f;
-constexpr float QUANT_X = 13.f;
-constexpr float SLOPE_X = 29.f;
-constexpr float RANGE_X = 45.f;
-constexpr float VSRC_X = 61.f;
+constexpr float TIME_MODE_X = 7.f, TIME_MODE_Y = VOLT_Y;
+constexpr float QUANT_X = 24.f;
+constexpr float SLOPE_X = 41.f;
+constexpr float RANGE_X = 58.f;
+constexpr float VSRC_X = 75.f;
 constexpr float LTD_Y = 58.f;
 constexpr float LTD_X0 = 10.f, LTD_PITCH = 11.f;
 constexpr float MODE_Y = 76.f;
-constexpr float MODE_X0 = 13.f, MODE_PITCH = 13.f;
-constexpr float TIME_Y = 95.f;
+constexpr float MODE_X0 = 7.f, MODE_PITCH = 16.f;
+constexpr float TIME_Y = 96.5f;
 constexpr float TRANGE_X0 = 13.f, TRANGE_PITCH = 10.f;
 constexpr float TSRC_X = 64.f;
-constexpr float PRESET_Y = 109.5f;
+constexpr float PRESET_Y = 111.f;
 constexpr float PRESET_X0 = 5.5f, PRESET_PITCH = 6.3f;
-constexpr float PROW2_Y = 116.8f;
+constexpr float PROW2_Y = 118.3f;
 constexpr float LOAD_X = 14.f, SAVE_X = 28.f, KEY_X = 42.f, SCALE_X = 56.f;
-constexpr float EXT_X = 84.f;
+constexpr float RIGHT_SHIFT = 10.16f;
+constexpr float EXT_X = 84.f + RIGHT_SHIFT;
 constexpr float EXT_Y0 = 20.f, EXT_PITCH = 9.5f;
-constexpr float PULSE_RETRIG_X = 84.f, PULSE_RETRIG_Y = 67.f;
-constexpr float PULSE_TIME_X = 84.f, PULSE_TIME_Y = 79.5f;
+constexpr float PULSE_RETRIG_X = 84.f + RIGHT_SHIFT, PULSE_RETRIG_Y = 67.f;
+constexpr float PULSE_TIME_X = 84.f + RIGHT_SHIFT, PULSE_TIME_Y = 79.5f;
 constexpr float LTD_SELECTOR_X = 65.f, LTD_SELECTOR_Y = LTD_Y;
 constexpr float TRANGE_SELECTOR_X = 52.f, TRANGE_SELECTOR_Y = TIME_Y;
-constexpr float INSTRUMENT_DISPLAY_X = 78.5f, INSTRUMENT_STEP_X = 88.f;
+constexpr float INSTRUMENT_DISPLAY_X = 78.5f + RIGHT_SHIFT, INSTRUMENT_STEP_X = 88.f + RIGHT_SHIFT;
 constexpr float INSTRUMENT_Y = TIME_Y;
-constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
+constexpr float POLY_X = 84.f + RIGHT_SHIFT, POLY_Y = 114.f;
 } // namespace Layout
 
 	struct Program : Module {
@@ -98,10 +100,12 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 		INSTRUMENT_DOWN_PARAM,
 		INSTRUMENT_UP_PARAM,
 		PULSE_TIME_PARAM,
+		TIME_SYNC_DOWN_PARAM,
+		TIME_FREE_UP_PARAM,
 		PARAMS_LEN
 	};
-	static_assert((int)PARAMS_LEN == (int)spacetime::NativeProgramContract::NATIVE_PARAMS_LEN,
-		"Program ParamId drift");
+	static_assert((int)PULSE_TIME_PARAM == (int)spacetime::NativeProgramContract::PULSE_TIME_PARAM,
+		"Program shared ParamId drift");
 	enum InputId {
 		ENUMS(EXT_INPUTS, 4),
 		INPUTS_LEN
@@ -133,6 +137,9 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 		SAVE_LIGHT,
 		KEY_LIGHT,
 		SCALE_LIGHT,
+		ENUMS(HEAD_FLAG_LIGHTS, 5 * 8 * 3),
+		TIME_MODE_FREE_LIGHT,
+		TIME_MODE_SYNC_LIGHT,
 		LIGHTS_LEN
 	};
 
@@ -147,9 +154,12 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 	spacetime::ProgramLogic logic;
 	spacetime::PresetRowLogic presetRow;
 	spacetime::StageTable table;      // latest from the blocks
+	std::atomic<uint8_t> privateHeadTarget{0}; // UI-selected Head modules; zero means Head All
+	std::atomic<uint8_t> activeFlagTarget{0};
+	std::atomic<uint8_t> patchedHeadsMaskForUi{0};
+	std::atomic<uint8_t> subsetFlagRowsForUi{0};
 	spacetime::Globals globals;       // context-menu globals
 	uint32_t opSeq = 0;
-	uint32_t lastStageTimeModeSeq[spacetime::kInstrumentIdCount] = {};
 
 	spacetime::MessagePort<spacetime::BlockToAnchorMsg> rightPort;
 	spacetime::MessagePort<spacetime::HeadsToAnchorMsg> leftPort;
@@ -158,11 +168,14 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 	dsp::BooleanTrigger clearTrigger, ltdTriggers[5], trangeTriggers[4];
 	dsp::BooleanTrigger slotTriggers[12], modeTriggers[4];
 	dsp::BooleanTrigger scrollPressTrigger;
+	dsp::BooleanTrigger timeModeFreeTrigger, timeModeSyncTrigger;
 	dsp::BooleanTrigger instrumentDownTrigger, instrumentUpTrigger;
 	dsp::ClockDivider divider;
 
 	// FG Display arbitration (manual: only one Display LED at a time).
 	bool prevDisplay[8] = {};
+	uint8_t patchedHeadsMask = 0;
+	uint16_t invalidHeadStatusTicks = 0;
 	int displayOwner = -1;
 	uint32_t displayCancelSeq = 0;
 	uint32_t lastMidiEventSeq = 0;
@@ -200,6 +213,8 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 		spacetime::configDualSpring3(this, QUANTIZE_DOWN_PARAM, QUANTIZE_UP_PARAM,
 			"Quantize / Continuous",
 			"Continuous", "Quantize");
+		spacetime::configDualSpring3(this, TIME_SYNC_DOWN_PARAM, TIME_FREE_UP_PARAM,
+			"Stage timing mode", "Sync", "Free");
 		spacetime::configDualSpring3(this, SLOPE_DOWN_PARAM, SLOPE_UP_PARAM, "Sloped / Stepped",
 			"Reduce slew", "Add slew");
 		spacetime::configDualSpring3(this, RANGE_DOWN_PARAM, RANGE_UP_PARAM, "Voltage range",
@@ -236,6 +251,8 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			"Hardware-compatible retrigger notch"});
 		configParam<PulseTimeQuantity>(PULSE_TIME_PARAM, 0.f, 1.f, 0.5f,
 			"Pulse/retrigger time", " ms")->displayPrecision = 2;
+		configLight(TIME_MODE_FREE_LIGHT, "Selected stage uses Free timing");
+		configLight(TIME_MODE_SYNC_LIGHT, "Selected stage uses Sync timing");
 		configParam(INSTRUMENT_PARAM, 0.f, 15.f, 0.f, "Instrument ID", "", 0.f, 1.f, 1.f)->snapEnabled = true;
 		configSwitch(LTD_SELECTOR_PARAM, 0.f, 4.f, 2.f, "Limited octave",
 			{"-2", "-1", "0", "+1", "+2"});
@@ -348,14 +365,25 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 
 		// ---- FG Display arbitration: newest press wins, one owner at most.
 		bool present[8] = {};
+		uint8_t reportedHeadsMask = 0;
 		if (statusValid) {
 			for (int i = 0; i < sm->headCount && i < kMaxHeads; i++) {
 				int h = sm->status[i].headId & 7;
 				present[h] = true;
+				reportedHeadsMask |= (uint8_t)(1u << h);
 				if (sm->status[i].display && !prevDisplay[h])
 					displayOwner = h;
 				prevDisplay[h] = sm->status[i].display;
 			}
+		}
+		if (statusValid) {
+			patchedHeadsMask = reportedHeadsMask;
+			invalidHeadStatusTicks = 0;
+		}
+		else if (invalidHeadStatusTicks < 750) {
+			// Hold the last topology briefly through expander handoffs.
+			if (++invalidHeadStatusTicks >= 750)
+				patchedHeadsMask = 0;
 		}
 		for (int h = 0; h < 8; h++)
 			if (!present[h])
@@ -374,6 +402,13 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			if (!ownerActive)
 				displayOwner = -1;
 		}
+		// Rack module selection is the primary target. When the user is working
+		// through the MARF-style Head Display selection instead, use that active
+		// Head as the private flag target as well.
+		uint8_t flagTarget = privateHeadTarget.load(std::memory_order_relaxed);
+		if (flagTarget == 0 && displayOwner >= 0)
+			flagTarget = (uint8_t)(1u << displayOwner);
+		activeFlagTarget.store(flagTarget, std::memory_order_relaxed);
 
 		// ---- Scroll (a press while displaying cancels Display and jumps
 		// the selection to stage 1, per manual)
@@ -401,12 +436,18 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			Field f = gestureMap[i].field;
 			room = kMaxOpsPerTick - om.opCount;
 			if (gestureUp[i].process(params[gestureMap[i].upParam].getValue() > 0.5f)) {
-				int n = logic.emitModifier(f, +1, table, buf, room);
+				uint8_t targets = flagTarget;
+				int n = (targets && spacetime::headFlagBit(f))
+					? logic.emitHeadModifier(f, +1, table, targets, buf, room)
+					: logic.emitModifier(f, +1, table, buf, room);
 				PUSH_OPS(n);
 			}
 			room = kMaxOpsPerTick - om.opCount;
 			if (gestureDown[i].process(params[gestureMap[i].downParam].getValue() > 0.5f)) {
-				int n = logic.emitModifier(f, -1, table, buf, room);
+				uint8_t targets = flagTarget;
+				int n = (targets && spacetime::headFlagBit(f))
+					? logic.emitHeadModifier(f, -1, table, targets, buf, room)
+					: logic.emitModifier(f, -1, table, buf, room);
 				PUSH_OPS(n);
 			}
 		}
@@ -429,6 +470,21 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			int n = logic.emitClear(table, buf, room);
 			PUSH_OPS(n);
 		}
+		auto setStageTimeMode = [&](bool syncMode) {
+			if (table.count == 0) return;
+			bool allStages = logic.applyToAllStages();
+			room = kMaxOpsPerTick - om.opCount;
+			if ((allStages && room < table.count) || (!allStages && room <= 0)) return;
+			int n = logic.emitSetField(Field::TimeSync, syncMode ? 1u : 0u,
+				table, (uint8_t)logic.selectedStage(), buf, room);
+			PUSH_OPS(n);
+			for (int i = 0; i < n; ++i)
+				table.program[buf[i].stageIndex].setTimeSync(syncMode);
+		};
+		if (timeModeFreeTrigger.process(params[TIME_FREE_UP_PARAM].getValue() > 0.5f))
+			setStageTimeMode(false);
+		if (timeModeSyncTrigger.process(params[TIME_SYNC_DOWN_PARAM].getValue() > 0.5f))
+			setStageTimeMode(true);
 
 		// ---- MIDI module -> PROGRAM events
 		auto midiSelectRelative = [&](int delta) {
@@ -504,7 +560,10 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 					Field f = midiGestureField(ev.index);
 					if (f != Field::Count_) {
 						room = kMaxOpsPerTick - om.opCount;
-						int n = logic.emitModifier(f, ev.value >= 64 ? +1 : -1, table, buf, room);
+						uint8_t targets = flagTarget;
+						int n = (targets && headFlagBit(f))
+							? logic.emitHeadModifier(f, ev.value >= 64 ? +1 : -1, table, targets, buf, room)
+							: logic.emitModifier(f, ev.value >= 64 ? +1 : -1, table, buf, room);
 						PUSH_OPS(n);
 					}
 				}
@@ -558,28 +617,6 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 		}
 		syncRangeSelectors(om);
 		om.instrumentId = (uint8_t)spacetime::clampInstrumentId((int)std::round(params[INSTRUMENT_PARAM].getValue()));
-		mmStageTimeRegistry.publishSelection(om.instrumentId, om.selectedStage,
-			table.program[om.selectedStage].timeSync());
-		uint32_t stageTimeSeq = 0;
-		uint8_t stageTimeStage = 0;
-		bool stageTimeSync = false;
-		if (mmStageTimeRegistry.readMode(om.instrumentId, stageTimeSeq, stageTimeStage, stageTimeSync) &&
-			stageTimeSeq != lastStageTimeModeSeq[om.instrumentId] && stageTimeStage < table.count) {
-			bool applyAll = logic.applyToAllStages();
-			int room = kMaxOpsPerTick - om.opCount;
-			// Do not consume a one-shot ALL gesture or acknowledge the sidecar
-			// command until there is room for the complete all-stage edit.
-			if ((!applyAll && room > 0) || (applyAll && room >= table.count)) {
-				EditOp timeSyncOps[kMaxStages];
-				int n = logic.emitSetField(Field::TimeSync, stageTimeSync ? 1u : 0u,
-					table, stageTimeStage, timeSyncOps, room);
-				for (int i = 0; i < n; ++i) {
-					pushOp(om, timeSyncOps[i]);
-					table.program[timeSyncOps[i].stageIndex].setTimeSync(stageTimeSync);
-				}
-				lastStageTimeModeSeq[om.instrumentId] = stageTimeSeq;
-			}
-		}
 		om.scaleKey = logic.scaleKey();
 		om.headCount = statusValid ? sm->headCount : 0;
 		for (int i = 0; i < om.headCount; i++)
@@ -647,11 +684,44 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 		for (int i = 0; i < 5; i++)
 			led(LTD_LIGHTS + i, w.range() == RANGE_LIMITED && w.limitedOctave() == i);
 		led(VSOURCE_LIGHT, w.voltageSource() == SOURCE_EXTERNAL);
-		led(STOP_LIGHT, w.stop());
-		led(SUSTAIN_LIGHT, w.sustain());
-		led(ENABLE_LIGHT, w.enable());
-		led(FIRST_LIGHT, w.first());
-		led(LAST_LIGHT, w.last());
+		led(TIME_MODE_FREE_LIGHT, !w.timeSync());
+		led(TIME_MODE_SYNC_LIGHT, w.timeSync());
+		static const Field flagFields[5] = {Field::Stop, Field::Sustain, Field::Enable, Field::First, Field::Last};
+		static const int flagLights[5] = {STOP_LIGHT, SUSTAIN_LIGHT, ENABLE_LIGHT, FIRST_LIGHT, LAST_LIGHT};
+		uint8_t subsetFlagRows = 0;
+		for (int f = 0; f < 5; ++f) {
+			uint8_t bit = headFlagBit(flagFields[f]);
+			bool globalSet = false;
+			switch (flagFields[f]) {
+				case Field::Stop: globalSet = w.stop(); break;
+				case Field::Sustain: globalSet = w.sustain(); break;
+				case Field::Enable: globalSet = w.enable(); break;
+				case Field::First: globalSet = w.first(); break;
+				case Field::Last: globalSet = w.last(); break;
+				default: break;
+			}
+			int headCount = 0;
+			int flaggedCount = 0;
+			for (int h = 0; h < kMaxHeads; ++h) {
+				if (!(patchedHeadsMask & (1u << h))) continue;
+				headCount++;
+				if (haveStage && (table.headFlags[logic.selectedStage()][h] & bit)) flaggedCount++;
+			}
+			bool allHeadsSet = globalSet || (headCount > 0 && flaggedCount == headCount);
+			bool subsetSet = !globalSet && flaggedCount > 0 && flaggedCount < headCount;
+			if (subsetSet) subsetFlagRows |= (uint8_t)(1u << f);
+			led(flagLights[f], allHeadsSet);
+			for (int h = 0; h < kMaxHeads; ++h) {
+				float b = 0.f;
+				if (subsetSet && (patchedHeadsMask & (1u << h))) {
+					bool isSet = haveStage && (table.headFlags[logic.selectedStage()][h] & bit);
+					b = isSet ? 1.f : 0.f;
+				}
+				setHeadDot(this, HEAD_FLAG_LIGHTS + (f * kMaxHeads + h) * 3, h, b, dt);
+			}
+		}
+		patchedHeadsMaskForUi.store(patchedHeadsMask, std::memory_order_relaxed);
+		subsetFlagRowsForUi.store(subsetFlagRows, std::memory_order_relaxed);
 		for (int i = 0; i < 4; i++)
 			led(TRANGE_LIGHTS + i, w.timeRange() == i);
 		led(TSOURCE_LIGHT, w.timeSource() == SOURCE_EXTERNAL);
@@ -712,14 +782,20 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			json_t* jv = json_array();
 			json_t* jt = json_array();
 			json_t* jw = json_array();
+			json_t* jh = json_array();
 			for (int st = 0; st < s.table.count; st++) {
 				json_array_append_new(jv, json_real(s.table.voltage[st]));
 				json_array_append_new(jt, json_real(s.table.time[st]));
 				json_array_append_new(jw, json_integer((json_int_t)s.table.program[st].bits));
+				json_t* row = json_array();
+				for (int h = 0; h < spacetime::kMaxHeads; ++h)
+					json_array_append_new(row, json_integer(s.table.headFlags[st][h]));
+				json_array_append_new(jh, row);
 			}
 			json_object_set_new(jp, "voltage", jv);
 			json_object_set_new(jp, "time", jt);
 			json_object_set_new(jp, "program", jw);
+			json_object_set_new(jp, "headFlags", jh);
 			json_array_append_new(presets, jp);
 		}
 		json_object_set_new(root, "presets", presets);
@@ -759,6 +835,7 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 			json_t* jv = json_object_get(jp, "voltage");
 			json_t* jt = json_object_get(jp, "time");
 			json_t* jw = json_object_get(jp, "program");
+			json_t* jh = json_object_get(jp, "headFlags");
 			for (int st = 0; st < s.table.count; st++) {
 				if (jv && json_array_get(jv, st))
 					s.table.voltage[st] = (float)json_real_value(json_array_get(jv, st));
@@ -768,6 +845,12 @@ constexpr float POLY_X = 84.f, POLY_Y = 112.5f;
 					uint32_t bits = (uint32_t)json_integer_value(json_array_get(jw, st));
 					if (bits < (1u << 20))
 						s.table.program[st].bits = bits;
+				}
+				json_t* row = jh ? json_array_get(jh, st) : NULL;
+				if (row && json_is_array(row)) for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+					json_t* flags = json_array_get(row, h);
+					if (flags && json_is_integer(flags))
+						s.table.headFlags[st][h] = (uint8_t)(json_integer_value(flags) & 0x1f);
 				}
 			}
 			logic.setSlot(slotIdx, s);
@@ -849,6 +932,8 @@ struct InstrumentIdDisplay : Widget {
 };
 
 struct ProgramWidget : ModuleWidget {
+	Widget* headFlagWidgets[5][8] = {};
+
 	ProgramWidget(Program* module) {
 		using namespace Layout;
 		setModule(module);
@@ -857,14 +942,17 @@ struct ProgramWidget : ModuleWidget {
 			asset::plugin(pluginInstance, "res/Program.svg")));
 
 #ifndef METAMODULE
-		spacetime::addHeaderLockup(this, 91.44f, "Program", 24.16f);
-		spacetime::addSubtitle(this, 45.72f, 10.2f, "PROGRAMMING SECTION");
+		spacetime::addHeaderLockup(this, 101.6f, "Program", 24.16f);
+		spacetime::addSubtitle(this, 50.8f, 10.2f, "PROGRAMMING SECTION");
 		spacetime::addKnobLabel(this, DISPLAY_X, 13.2f, "STAGE");
 		spacetime::addKnobLabel(this, SCROLL_X, 13.2f, "SELECT");
 		spacetime::addKnobLabel(this, CLEAR_X, 13.2f, "CLEAR");
 		spacetime::addKnobLabel(this, PULSE1_X, 13.2f, "PULSE 1");
 		spacetime::addKnobLabel(this, PULSE2_X, 13.2f, "PULSE 2");
 		spacetime::addSectionHeading(this, 37.f, 30.5f, "OUTPUT VOLTAGE");
+		spacetime::addKnobLabel(this, TIME_MODE_X, 34.9f, "TIME MODE");
+		spacetime::addMicroLabel(this, TIME_MODE_X + 7.8f, 39.f, "FREE");
+		spacetime::addMicroLabel(this, TIME_MODE_X + 7.8f, 45.f, "SYNC");
 		spacetime::addKnobLabel(this, QUANT_X, 34.9f, "QUANT");
 		spacetime::addKnobLabel(this, SLOPE_X, 34.9f, "SLOPE");
 		spacetime::addKnobLabel(this, RANGE_X, 34.9f, "RANGE");
@@ -883,32 +971,30 @@ struct ProgramWidget : ModuleWidget {
 			for (int i = 0; i < 5; i++)
 				spacetime::addCvLabel(this, LTD_X0 + LTD_PITCH * i, 62.2f, ltdNames[i]);
 		}
-		spacetime::addSectionHeading(this, 39.f, 68.0f, "OPERATING MODE");
 		{
 			static const char* modeNames[5] = {"STOP", "SUST", "ENBL", "FIRST", "LAST"};
 			for (int i = 0; i < 5; i++)
-				spacetime::addKnobLabel(this, MODE_X0 + MODE_PITCH * i, 83.1f, modeNames[i]);
+				spacetime::addKnobLabel(this, MODE_X0 + MODE_PITCH * i, 87.f, modeNames[i]);
 		}
-		spacetime::addMicroLabel(this, MODE_X0 + MODE_PITCH * 3.5f, 85.4f, "- CYCLE -");
-		spacetime::addSectionHeading(this, 39.f, 89.9f, "INTERVAL TIME");
+		spacetime::addSectionHeading(this, 39.f, 91.2f, "INTERVAL TIME");
 		{
 			static const char* trangeLabels[4] = {".03", ".3", "3", "30"};
 			for (int i = 0; i < 4; i++)
-				spacetime::addCvLabel(this, TRANGE_X0 + TRANGE_PITCH * i, 99.4f, trangeLabels[i]);
+				spacetime::addCvLabel(this, TRANGE_X0 + TRANGE_PITCH * i, 100.9f, trangeLabels[i]);
 		}
-		spacetime::addMicroLabel(this, 52.5f, 99.4f, "SEC");
-		spacetime::addCvLabel(this, TSRC_X, 101.5f, "SOURCE");
-		spacetime::addSectionHeading(this, 39.f, 105.8f, "PRESETS / KEY / SCALE");
+		spacetime::addMicroLabel(this, 52.5f, 100.9f, "SEC");
+		spacetime::addCvLabel(this, TSRC_X, 103.f, "SOURCE");
+		spacetime::addSectionHeading(this, 39.f, 107.3f, "PRESETS / KEY / SCALE");
 		{
 			static const char* notes[12] = {"C", "C#", "D", "D#", "E", "F",
 				"F#", "G", "G#", "A", "A#", "B"};
 			for (int i = 0; i < 12; i++)
-				spacetime::addMicroLabel(this, PRESET_X0 + PRESET_PITCH * i, 113.5f, notes[i]);
+				spacetime::addMicroLabel(this, PRESET_X0 + PRESET_PITCH * i, 115.f, notes[i]);
 		}
-		spacetime::addKnobLabel(this, LOAD_X, 121.4f, "LOAD");
-		spacetime::addKnobLabel(this, SAVE_X, 121.4f, "SAVE");
-		spacetime::addKnobLabel(this, KEY_X, 121.4f, "KEY");
-		spacetime::addKnobLabel(this, SCALE_X, 121.4f, "SCALE");
+		spacetime::addKnobLabel(this, LOAD_X, 122.9f, "LOAD");
+		spacetime::addKnobLabel(this, SAVE_X, 122.9f, "SAVE");
+		spacetime::addKnobLabel(this, KEY_X, 122.9f, "KEY");
+		spacetime::addKnobLabel(this, SCALE_X, 122.9f, "SCALE");
 		spacetime::addSectionHeading(this, EXT_X - 2.f, 14.2f, "EXTERNAL");
 		for (int i = 0; i < 4; i++) {
 			static const char* extNames[4] = {"A", "B", "C", "D"};
@@ -940,6 +1026,12 @@ struct ProgramWidget : ModuleWidget {
 		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(PULSE2_X + 4.5f, 15.5f)), module, Program::PULSE2_LIGHT));
 
 		spacetime::addDualSpring3(this, module, mm2px(Vec(QUANT_X, VOLT_Y)), Program::QUANTIZE_DOWN_PARAM, Program::QUANTIZE_UP_PARAM);
+		spacetime::addDualSpring3(this, module, mm2px(Vec(TIME_MODE_X, TIME_MODE_Y)),
+			Program::TIME_SYNC_DOWN_PARAM, Program::TIME_FREE_UP_PARAM);
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(TIME_MODE_X + 4.5f, 39.f)),
+			module, Program::TIME_MODE_FREE_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(TIME_MODE_X + 4.5f, 45.f)),
+			module, Program::TIME_MODE_SYNC_LIGHT));
 		spacetime::addDualSpring3(this, module, mm2px(Vec(SLOPE_X, VOLT_Y)), Program::SLOPE_DOWN_PARAM, Program::SLOPE_UP_PARAM);
 		spacetime::addDualSpring3(this, module, mm2px(Vec(RANGE_X, VOLT_Y)), Program::RANGE_DOWN_PARAM, Program::RANGE_UP_PARAM);
 		spacetime::addDualSpring3(this, module, mm2px(Vec(VSRC_X, VOLT_Y)), Program::VSOURCE_DOWN_PARAM, Program::VSOURCE_UP_PARAM);
@@ -966,7 +1058,13 @@ struct ProgramWidget : ModuleWidget {
 		for (int i = 0; i < 5; i++) {
 			float x = MODE_X0 + MODE_PITCH * i;
 			spacetime::addDualSpring3(this, module, mm2px(Vec(x, MODE_Y)), modeDownParams[i], modeUpParams[i]);
-			addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(x + 4.2f, 72.f)), module, modeLights[i]));
+			addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(x + 5.5f, 67.1f)), module, modeLights[i]));
+			for (int h = 0; h < 8; ++h) {
+				headFlagWidgets[i][h] = createLightCentered<SmallLight<RedGreenBlueLight>>(
+					mm2px(Vec(x + 5.5f, 69.2f + 2.2f * h)), module,
+					Program::HEAD_FLAG_LIGHTS + (i * 8 + h) * 3);
+				addChild(headFlagWidgets[i][h]);
+			}
 		}
 
 		for (int i = 0; i < 4; i++) {
@@ -1001,10 +1099,47 @@ struct ProgramWidget : ModuleWidget {
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(POLY_X, POLY_Y)), module, Program::POLY_OUTPUT));
 	}
 
+	void step() override {
+		ModuleWidget::step();
+		Program* module = getModule<Program>();
+		uint8_t patched = module ? module->patchedHeadsMaskForUi.load(std::memory_order_relaxed) : 0;
+		uint8_t subsetRows = module ? module->subsetFlagRowsForUi.load(std::memory_order_relaxed) : 0;
+		for (int f = 0; f < 5; ++f) for (int h = 0; h < 8; ++h)
+			if (headFlagWidgets[f][h])
+				headFlagWidgets[f][h]->setVisible((subsetRows & (1u << f)) && (patched & (1u << h)));
+		if (!module || !APP || !APP->scene || !APP->scene->rack) return;
+		uint8_t mask = 0;
+		bool globalTarget = false;
+		for (ModuleWidget* selected : APP->scene->rack->getSelected()) {
+			if (!selected || !selected->module) continue;
+			if (selected->module->model == modelProgram || selected->module->model == modelHeadAll) {
+				globalTarget = true;
+				break;
+			}
+			if (selected->module->model == modelHead) {
+				HeadTargetProvider* head = dynamic_cast<HeadTargetProvider*>(selected->module);
+				int headId = head ? head->spacetimeHeadId() : -1;
+				if (headId >= 0 && headId < spacetime::kMaxHeads)
+					mask |= (uint8_t)(1u << headId);
+			}
+		}
+		module->privateHeadTarget.store(globalTarget ? 0 : mask, std::memory_order_relaxed);
+	}
+
 	void appendContextMenu(Menu* menu) override {
 		Program* module = getModule<Program>();
 		menu->addChild(new MenuSeparator);
 		spacetime::appendPanelThemeMenu(menu);
+		uint8_t targetMask = module->activeFlagTarget.load(std::memory_order_relaxed);
+		if (targetMask == 0) {
+			menu->addChild(createMenuLabel("Flag edit target: Head All"));
+		}
+		else {
+			std::string targets = "Flag edit target:";
+			for (int h = 0; h < spacetime::kMaxHeads; ++h)
+				if (targetMask & (1u << h)) targets += string::f(" H%d", h + 1);
+			menu->addChild(createMenuLabel(targets));
+		}
 		menu->addChild(new MenuSeparator);
 		// Single-pointer alternative to the hardware's hold-scroll-and-press
 		// bulk gesture (hold+press needs two hands / MIDI / MetaModule).

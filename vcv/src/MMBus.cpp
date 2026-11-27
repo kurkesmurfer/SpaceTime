@@ -3,7 +3,6 @@
 spacetime::MetaModuleTimingBusRegistry mmTimingBusRegistry;
 spacetime::MetaModuleHeadRegistry mmHeadRegistry;
 spacetime::MetaModuleStageTableRegistry mmStageTableRegistry;
-spacetime::MetaModuleStageTimeRegistry mmStageTimeRegistry;
 spacetime::MetaModuleHeadMidiRegistry mmHeadMidiRegistry;
 spacetime::MetaModuleMidiStatusRegistry mmMidiStatusRegistry;
 spacetime::MetaModuleStageBankRegistry mmStageBankRegistry;

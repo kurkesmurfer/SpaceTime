@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SpaceTime C++ architecture, build dependencies, module object hierarchy, state transitions, and source inventory.">
+<title>SpaceTime — Code Architecture</title>
+<style>
+:root{color-scheme:light;--ink:#27231f;--muted:#655e55;--paper:#f3f0e9;--card:#fffdf8;--line:#d8d0c4;--red:#c34e45;--gold:#c99539;--teal:#4d786e;--blue:#547b9c;--shadow:0 8px 26px #30241712}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:#89503c;text-underline-offset:3px}a:hover{color:#b84d43}.top{background:#27231f;color:#f4f0e8;padding:42px max(24px,calc((100vw - 1180px)/2)) 32px;border-bottom:5px solid var(--red)}.top .eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:.75rem;color:#d5aa66}.top h1{font:600 clamp(2rem,4vw,3rem)/1.1 Georgia,serif;margin:.45rem 0}.top p{max-width:760px;color:#ddd5ca;margin:.6rem 0 0}.stamp{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.stamp span{border:1px solid #ffffff35;padding:4px 9px;border-radius:999px;font-size:.78rem;color:#eee7db}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:28px;max-width:1440px;margin:0 auto;padding:26px 24px 80px}.nav{position:sticky;top:18px;align-self:start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow)}.nav b{display:block;margin:0 0 8px;font:600 1rem Georgia,serif}.nav a{display:block;padding:5px 0;text-decoration:none;font-size:.9rem;color:var(--muted)}.nav a:hover{color:var(--red)}main{min-width:0}section{scroll-margin-top:18px;margin:0 0 25px;padding:26px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}h2{font:600 1.65rem/1.2 Georgia,serif;margin:0 0 12px}h3{font:600 1.15rem/1.3 Georgia,serif;margin:22px 0 8px}p{margin:8px 0 12px}.lede{font-size:1.04rem;color:var(--muted)}.callout{border-left:4px solid var(--gold);background:#f6f1e6;padding:12px 15px;margin:14px 0;border-radius:0 8px 8px 0}.small{font-size:.88rem;color:var(--muted)}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.chip{background:#eee8dc;border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:.8rem}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px;margin:12px 0}table{width:100%;border-collapse:collapse;font-size:.91rem}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line)}th{background:#eee9df;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}tr:last-child td{border-bottom:0}code{font: .9em ui-monospace,SFMono-Regular,Menlo,monospace;background:#eee9df;padding:.08em .3em;border-radius:4px}.diagram{display:block;width:100%;height:auto;background:#fbfaf6;border:1px solid var(--line);border-radius:10px;margin:14px 0}.diagram text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}.diagram .title{font-weight:700;font-size:16px}.diagram .label{font-size:13px}.diagram .tiny{font-size:11px;fill:var(--muted)}.diagram .node{fill:#fffdf8;stroke:#bfb5a7;stroke-width:1.4}.diagram .core{fill:#eaf1ee;stroke:#69948b;stroke-width:1.5}.diagram .vcv{fill:#edf2f7;stroke:#7898b4;stroke-width:1.5}.diagram .mm{fill:#f7f0e4;stroke:#c9a45f;stroke-width:1.5}.diagram .test{fill:#f8ece9;stroke:#ca8178;stroke-width:1.5}.diagram .edge{fill:none;stroke:#777066;stroke-width:1.7;}.diagram .runtime{fill:none;stroke:#557b71;stroke-width:1.7}.diagram .dashed{stroke-dasharray:5 5}.diagram .state{fill:#fffdf8;stroke:#8d7863;stroke-width:1.6}.diagram .hot{fill:#fae7e4;stroke:#c5685e;stroke-width:1.8}.diagram .note{fill:#f4efdf;stroke:#c7ac6b;stroke-width:1.2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px}.card{border:1px solid var(--line);background:#fbfaf6;border-radius:10px;padding:14px}.card h3{margin:0 0 5px}.card p{font-size:.9rem;color:var(--muted);margin:5px 0}.tree{font: .9rem/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;background:#f4f1e9;border:1px solid var(--line);border-radius:9px;padding:14px;overflow:auto}.search{width:min(100%,420px);padding:9px 11px;border:1px solid #bcb3a7;border-radius:7px;font:inherit;margin:8px 0}.graph-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:10px 0}.graph-tools label{font-size:.88rem;color:var(--muted)}.graph-tools input[type=checkbox]{accent-color:var(--red);margin-right:4px}.graph-shell{height:690px;border:1px solid var(--line);border-radius:10px;background:#fbfaf6;overflow:hidden}.graph-detail{display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:12px;align-items:start;border:1px solid var(--line);border-radius:9px;padding:11px 14px;background:#f5f1e9;margin-top:10px}.graph-detail p{margin:2px 0}.graph-detail a{white-space:nowrap}.graph-legend{display:flex;flex-wrap:wrap;gap:9px;font-size:.82rem;color:var(--muted)}.graph-legend span{border:1px solid var(--line);padding:3px 8px;border-radius:999px}.graph-fallback{padding:24px;color:var(--muted)}.foot{color:var(--muted);text-align:center;padding:0 20px 40px;font-size:.85rem}
+@media(max-width:850px){.layout{grid-template-columns:1fr;padding:14px}.nav{position:static;display:flex;flex-wrap:wrap;gap:0 14px}.nav b{width:100%}.nav a{padding:3px 0}section{padding:18px}.top{padding:30px 20px}}
+@media print{body{background:white}.top{background:white;color:black;border-bottom:2px solid #333;padding:20px 0}.top p,.top .eyebrow{color:#333}.layout{display:block;padding:12px 0}.nav{display:none}section{box-shadow:none;break-inside:avoid;margin:12px 0}.diagram{max-height:650px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="eyebrow">SpaceTime · source architecture</div>
+  <h1>Code architecture</h1>
+  <p>A navigable map of the SpaceTime codebase: build dependencies, runtime communication, module hierarchy, selected state transitions, and the files that own each responsibility.</p>
+  <div class="stamp"><span>Reviewed against source · 25 Nov 2026</span><span>VCV manifest · 2.0.0</span><span>MetaModule manifest · 2.0.7</span><span>Single HTML guide · interactive Vis Network map</span></div>
+</header>
+<div class="layout">
+<nav class="nav" aria-label="Contents"><b>On this page</b><a href="#overview">Overview</a><a href="#dependencies">Build dependencies</a><a href="#runtime">Runtime communication</a><a href="#modules">Module inventory</a><a href="#uml">Layered design map &amp; hierarchy</a><a href="#states">State transitions</a><a href="#source">Source map</a><a href="#build">Build and test entry points</a><a href="#docs">Documentation sources</a></nav>
+<main>
+<section id="overview">
+<h2>At a glance</h2>
+<p class="lede">SpaceTime has two host adapters over a shared, Rack-free C++ core. VCV Rack exchanges messages through adjacent expanders and the optional GLUE bridge. MetaModule uses instrument-ID keyed shared-memory registries. Host-side tests exercise the shared core independently of either plugin SDK.</p>
+<div class="chips"><span class="chip">Shared core: <a href="../dsp/">dsp/</a></span><span class="chip">VCV adapter: <a href="../vcv/src/">vcv/src/</a></span><span class="chip">MetaModule adapter: <a href="../metamodule/src/">metamodule/src/</a></span><span class="chip">Host tests: <a href="../test/">test/</a></span></div>
+<div class="callout"><strong>How to read the diagrams:</strong> build arrows point from a build target to its inputs; runtime arrows describe data flow. VCV and MetaModule manifests determine registered modules. Some legacy or mockup C++ files are still compiled without being registered as modules.</div>
+</section>
+<section id="dependencies">
+<h2>Build dependency graph</h2>
+<p>This map is curated from the current root Makefile, VCV Makefile, MetaModule CMake target, plugin manifests, and test Makefile. It shows target-level inputs rather than every individual C++ include edge.</p>
+<svg class="diagram" viewBox="0 0 1080 540" role="img" aria-labelledby="dep-title dep-desc">
+<title id="dep-title">SpaceTime build dependencies</title><desc id="dep-desc">Three independent builds use shared DSP headers: VCV plugin, MetaModule plugin, and host tests.</desc>
+<defs><marker id="arrow1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#777066"/></marker><marker id="arrowGreen1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#557b71"/></marker></defs>
+<text x="26" y="28" class="tiny">BUILD RULES</text><text x="315" y="28" class="tiny">TARGET SOURCES</text><text x="660" y="28" class="tiny">SHARED / SDK INPUTS</text><text x="900" y="28" class="tiny">OUTPUT</text>
+<rect class="node" x="25" y="55" width="220" height="95" rx="10"/><text class="title" x="42" y="82">Root Makefile</text><text class="label" x="42" y="106">all / install / dist / toolchain</text><text class="tiny" x="42" y="128">delegates VCV targets to vcv/</text>
+<rect class="node" x="25" y="216" width="220" height="95" rx="10"/><text class="title" x="42" y="243">MetaModule CMake</text><text class="label" x="42" y="267">metamodule/CMakeLists.txt</text><text class="tiny" x="42" y="289">explicit source list, SDK plugin target</text>
+<rect class="node" x="25" y="377" width="220" height="95" rx="10"/><text class="title" x="42" y="404">Host-test Makefile</text><text class="label" x="42" y="428">test/Makefile</text><text class="tiny" x="42" y="450">wildcards test/*.cpp</text>
+<rect class="vcv" x="320" y="55" width="280" height="95" rx="10"/><text class="title" x="338" y="82">VCV plugin target</text><text class="label" x="338" y="106">vcv/src/*.cpp + vcv/res/</text><text class="tiny" x="338" y="128">source wildcard compiles legacy adapters too</text>
+<rect class="mm" x="320" y="216" width="280" height="95" rx="10"/><text class="title" x="338" y="243">MetaModule library</text><text class="label" x="338" y="267">10 listed .cpp files + assets/</text><text class="tiny" x="338" y="289">plugin.json registers the module set</text>
+<rect class="test" x="320" y="377" width="280" height="95" rx="10"/><text class="title" x="338" y="404">Test executable</text><text class="label" x="338" y="428">test/*.cpp + doctest</text><text class="tiny" x="338" y="450">links shared DSP headers, no host SDK</text>
+<rect class="core" x="675" y="178" width="220" height="145" rx="10"/><text class="title" x="693" y="207">Shared core</text><text class="label" x="693" y="233">dsp/*.hpp</text><text class="tiny" x="693" y="257">domain · sequencer logic · MIDI</text><text class="tiny" x="693" y="278">buses · head DSP · stage timing</text><text class="tiny" x="693" y="300">no Rack headers</text>
+<rect class="node" x="675" y="55" width="220" height="75" rx="10"/><text class="title" x="693" y="82">VCV Rack SDK</text><text class="tiny" x="693" y="106">RACK_DIR / plugin.mk</text>
+<rect class="node" x="675" y="393" width="220" height="75" rx="10"/><text class="title" x="693" y="420">MetaModule SDK</text><text class="tiny" x="693" y="444">plugin.cmake / SDK assets</text>
+<rect class="vcv" x="930" y="68" width="125" height="72" rx="10"/><text class="title" x="947" y="97">.vcvplugin</text><text class="tiny" x="947" y="119">bundle</text>
+<rect class="mm" x="930" y="229" width="125" height="72" rx="10"/><text class="title" x="947" y="258">.mmplugin</text><text class="tiny" x="947" y="280">bundle</text>
+<rect class="test" x="930" y="393" width="125" height="72" rx="10"/><text class="title" x="947" y="422">test/run</text><text class="tiny" x="947" y="444">host binary</text>
+<path marker-end="url(#arrow1)" class="edge" d="M245 102H320"/><path marker-end="url(#arrow1)" class="edge" d="M245 263H320"/><path marker-end="url(#arrow1)" class="edge" d="M245 424H320"/>
+<path marker-end="url(#arrow1)" class="edge" d="M600 102H675"/><path marker-end="url(#arrow1)" class="edge" d="M600 115C630 115 640 206 675 220"/><path marker-end="url(#arrow1)" class="edge" d="M600 263H675"/><path marker-end="url(#arrow1)" class="edge" d="M600 263C640 263 640 275 675 275"/><path marker-end="url(#arrow1)" class="edge" d="M600 424H675"/><path marker-end="url(#arrow1)" class="edge" d="M600 415C640 415 635 318 675 300"/>
+<path marker-end="url(#arrow1)" class="edge" d="M895 92H930"/><path marker-end="url(#arrow1)" class="edge" d="M895 263H930"/><path marker-end="url(#arrow1)" class="edge" d="M895 430H930"/>
+<text x="650" y="518" class="tiny">VCV source list is wildcard-based; MetaModule source list is explicit. The manifests define registered modules.</text>
+</svg>
+<div class="callout"><strong>Important distinction:</strong> the VCV Makefile compiles every <code>vcv/src/*.cpp</code>, including legacy <code>MM*</code> adapters and the Head layout mockup. The VCV manifest registers the supported module models. “Compiled” does not mean “available in the module browser.”</div>
+</section>
+<section id="runtime">
+<h2>Runtime communication</h2>
+<h3>VCV Rack · expander chain and GLUE</h3>
+<p>The sequence blocks own their stage values. PROGRAM sends edits and shared context; HEAD modules consume the stage table and return position/status. Optional MIDI and HEAD ALL act in the left-side chain. GLUE pairs bridge a chain split without changing its numbering.</p>
+<svg class="diagram" viewBox="0 0 1060 320" role="img" aria-labelledby="chain-title chain-desc">
+<title id="chain-title">VCV runtime communication</title><desc id="chain-desc">Stage4 blocks report left to Program; Program sends edits right and timing/table context left to Heads, which report rightward.</desc>
+<defs><marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#777066"/></marker><marker id="arrowGreen2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#557b71"/></marker></defs>
+<rect class="node" x="28" y="104" width="130" height="65" rx="9"/><text class="title" x="49" y="132">HEAD ALL</text><text class="tiny" x="49" y="153">optional</text>
+<rect class="vcv" x="190" y="104" width="165" height="65" rx="9"/><text class="title" x="214" y="132">HEAD ×1–8</text><text class="tiny" x="214" y="153">independent playheads</text>
+<rect class="node" x="390" y="104" width="130" height="65" rx="9"/><text class="title" x="421" y="132">MIDI</text><text class="tiny" x="410" y="153">optional relay/gateway</text>
+<rect class="mm" x="575" y="104" width="160" height="65" rx="9"/><text class="title" x="607" y="132">PROGRAM</text><text class="tiny" x="600" y="153">anchor + edit source</text>
+<rect class="test" x="790" y="104" width="190" height="65" rx="9"/><text class="title" x="817" y="132">STAGE4 ×1–16</text><text class="tiny" x="817" y="153">4-stage blocks</text>
+<path marker-end="url(#arrow2)" class="edge" d="M158 136H190"/><path marker-end="url(#arrow2)" class="edge" d="M355 136H390"/><path marker-end="url(#arrow2)" class="edge" d="M520 136H575"/><path marker-end="url(#arrow2)" class="edge" d="M735 136H790"/>
+<path marker-end="url(#arrowGreen2)" class="runtime" d="M572 90H353"/><text x="402" y="78" class="tiny">stage table, clocks, globals → Heads</text>
+<path marker-end="url(#arrowGreen2)" class="runtime" d="M353 184H572"/><text x="391" y="203" class="tiny">head status, HEAD ALL state, MIDI events → PROGRAM</text>
+<path marker-end="url(#arrowGreen2)" class="runtime" d="M790 224H735"/><text x="760" y="243" class="tiny">block table → PROGRAM</text>
+<path marker-end="url(#arrowGreen2)" class="runtime" d="M735 274H790"/><text x="754" y="294" class="tiny">edit ops / playhead display → blocks</text>
+<rect class="note" x="176" y="14" width="373" height="42" rx="8"/><text class="label" x="192" y="40">GLUE bridge may span a cut; paired link IDs preserve the chain protocol.</text>
+<rect class="note" x="575" y="14" width="405" height="42" rx="8"/><text class="label" x="592" y="40">VCV FREE/SYNC edits live in PROGRAM; timing mode stays per stage.</text>
+</svg>
+<h3>MetaModule · shared-memory registries</h3>
+<div class="grid"><div class="card"><h3>Program core</h3><p><a href="../metamodule/src/Program.cpp">SpaceTimeProgram</a> owns a <a href="../dsp/SpaceTimeEngine.hpp">SpaceTimeEngine</a>, publishes stage-table and timing state, and coordinates claimed Head instances with fallback controllers.</p></div><div class="card"><h3>Stage and Head</h3><p><a href="../metamodule/src/Stage4.cpp">Stage4</a> publishes a four-stage bank. <a href="../metamodule/src/Head.cpp">Head</a> claims a head slot, reads table/configuration, and reports output through the shared registries.</p></div><div class="card"><h3>Sidecars and diagnostics</h3><p>MetaModule Stage Time publishes a per-instrument stage-mode edit; MIDI reads status; Timing Monitor reads telemetry; Probe modules exercise the transport.</p></div></div>
+<p class="small">Registry definitions live in <a href="../metamodule/src/RemoteBus.cpp">metamodule/src/RemoteBus.cpp</a> and <a href="../metamodule/src/TimingBus.cpp">metamodule/src/TimingBus.cpp</a>. Data structures and lock-free mailbox/snapshot primitives live in <a href="../dsp/MetaModuleRemoteBus.hpp">dsp/MetaModuleRemoteBus.hpp</a>, <a href="../dsp/MetaModuleTimingBus.hpp">dsp/MetaModuleTimingBus.hpp</a>, and <a href="../dsp/ExpanderLink.hpp">dsp/ExpanderLink.hpp</a>.</p>
+</section>
+<section id="modules">
+<h2>Registered module inventory</h2>
+<p>These module lists come from the two current plugin manifests. They distinguish the plugin-facing surface from extra source files that happen to be compiled.</p>
+<input class="search" type="search" id="moduleSearch" placeholder="Filter modules or source paths…" aria-label="Filter module inventory">
+<div class="table-wrap"><table id="moduleTable"><thead><tr><th>Target / slug</th><th>Role</th><th>Primary source</th></tr></thead><tbody>
+<tr><td>VCV · Program</td><td>Stage programming anchor; modifiers, FREE/SYNC timing, presets, external inputs and output</td><td><a href="../vcv/src/Program.cpp">Program.cpp</a></td></tr>
+<tr><td>VCV · Stage4</td><td>Four-stage data block and slider bank</td><td><a href="../vcv/src/Stage4.cpp">Stage4.cpp</a></td></tr>
+<tr><td>VCV · Head</td><td>12 HP independent playhead and function generator</td><td><a href="../vcv/src/Head.cpp">Head.cpp</a></td></tr>
+<tr><td>VCV · HeadAll</td><td>Common transport, playback and CV controls</td><td><a href="../vcv/src/HeadAll.cpp">HeadAll.cpp</a></td></tr>
+<tr><td>VCV · Midi</td><td>MIDI gateway, clock/transport, controller feedback and head lanes</td><td><a href="../vcv/src/Midi.cpp">Midi.cpp</a></td></tr>
+<tr><td>VCV · GlueLeft / GlueRight</td><td>Paired SpaceTime expander bridge endpoints</td><td><a href="../vcv/src/Glue.cpp">Glue.cpp</a></td></tr>
+<tr><td>VCV · WidgetTest</td><td>Hidden custom-widget exerciser</td><td><a href="../vcv/src/WidgetTest.cpp">WidgetTest.cpp</a></td></tr>
+<tr><td>MetaModule · Program</td><td>Portable instrument core and fallback head controllers</td><td><a href="../metamodule/src/Program.cpp">Program.cpp</a></td></tr>
+<tr><td>MetaModule · Head</td><td>Relocated playhead using a shared head claim</td><td><a href="../metamodule/src/Head.cpp">Head.cpp</a></td></tr>
+<tr><td>MetaModule · Stage4 / StageTime</td><td>Stage-bank publisher and selected-stage timing sidecar</td><td><a href="../metamodule/src/Stage4.cpp">Stage4.cpp</a> · <a href="../metamodule/src/StageTime.cpp">StageTime.cpp</a></td></tr>
+<tr><td>MetaModule · Midi</td><td>Read-only MIDI status monitor</td><td><a href="../metamodule/src/Midi.cpp">Midi.cpp</a></td></tr>
+<tr><td>MetaModule · TimingMonitor</td><td>Read-only timing telemetry display</td><td><a href="../metamodule/src/TimingMonitor.cpp">TimingMonitor.cpp</a></td></tr>
+<tr><td>MetaModule · BusProbeCore / BusProbeRemote</td><td>Diagnostic shared-memory probe pair</td><td><a href="../metamodule/src/Probe.cpp">Probe.cpp</a></td></tr>
+</tbody></table></div>
+</section>
+<section id="uml">
+<h2>Object hierarchy</h2>
+<p>The hierarchy below separates SDK inheritance from ownership. The class diagram summarizes actual adapter classes; the ownership table shows the important shared-core objects each adapter holds.</p>
+<h3>Layered design map</h3>
+<p>This browsable graph shows classes and reusable UI pieces across four layers. Edge labels distinguish <strong>inherits</strong>, <strong>owns</strong>, and <strong>uses</strong>; select a node to see its responsibility and source file. The map is a curated design view, while the file list below remains the exhaustive source index. Drag to inspect, zoom to read dense areas, filter relationship types, or search by class or responsibility.</p>
+<div class="graph-tools"><input class="search" type="search" id="graphSearch" placeholder="Find a class, widget, or module…" aria-label="Find a graph node"><label><input type="checkbox" class="edge-filter" value="inherits" checked> Inheritance</label><label><input type="checkbox" class="edge-filter" value="owns" checked> Ownership</label><label><input type="checkbox" class="edge-filter" value="uses" checked> Reuse / dependency</label><div class="graph-legend"><span>Core</span><span>Reusable VCV UI</span><span>VCV adapters</span><span>MetaModule adapters</span><span>Registration</span></div></div>
+<div id="architectureNetwork" class="graph-shell" role="img" aria-label="Interactive layered class and component graph"><div class="graph-fallback">Loading the interactive class map. The inheritance and ownership summaries below remain available if the graph library is offline.</div></div>
+<div class="graph-detail"><div><strong id="graphDetailTitle">Select a node</strong><p id="graphDetailText">Inspect its layer, responsibility, and relationship to other classes.</p></div><a id="graphDetailLink" href="#source" hidden>Open source</a></div>
+<p class="small">Interactive graph powered by <a href="https://visjs.github.io/vis-network/docs/network/">Vis Network</a> v10.1.5 from its pinned CDN release; library license is <a href="https://github.com/visjs/vis-network/blob/master/LICENSE">Apache-2.0 or MIT</a>.</p>
+<div class="callout"><strong>Design note:</strong> the “shared widgets” layer is shared within the VCV adapter. The MetaModule panel renderer uses its own host widget bindings; visual parity does not imply a common widget class across hosts. VCV Program now owns the FREE/SYNC paired lever, while MetaModule StageTime retains its native buttons and lights until that interface is adapted.</div>
+<svg class="diagram" viewBox="0 0 1060 500" role="img" aria-labelledby="uml-title uml-desc">
+<title id="uml-title">SpaceTime adapter class hierarchy</title><desc id="uml-desc">VCV modules and widgets inherit from Rack bases; MetaModule wrappers inherit from the compatibility layer, while probes inherit from CoreProcessor.</desc>
+<defs><marker id="arrow3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#777066"/></marker></defs>
+<text x="28" y="28" class="title">VCV Rack adapters</text>
+<rect class="node" x="30" y="47" width="205" height="45" rx="7"/><text class="label" x="50" y="75">rack::engine::Module</text>
+<rect class="vcv" x="30" y="122" width="205" height="130" rx="8"/><text class="label" x="48" y="148">Program · Stage4</text><text class="label" x="48" y="171">Head · HeadAll · Midi</text><text class="label" x="48" y="194">WidgetTest</text><text class="label" x="48" y="217">GlueEndpoint → GlueLeft/Right</text>
+<path marker-end="url(#arrow3)" class="edge" d="M132 92V122"/>
+<rect class="node" x="275" y="47" width="205" height="45" rx="7"/><text class="label" x="300" y="75">rack::app::ModuleWidget</text>
+<rect class="vcv" x="275" y="122" width="205" height="130" rx="8"/><text class="label" x="293" y="148">ProgramWidget · Stage4Widget</text><text class="label" x="293" y="171">HeadWidget · HeadAllWidget</text><text class="label" x="293" y="194">HeadAllWidget · MidiWidget</text><text class="label" x="293" y="217">GlueWidget variants · WidgetTestWidget</text>
+<path marker-end="url(#arrow3)" class="edge" d="M377 92V122"/>
+<text x="550" y="28" class="title">MetaModule adapters</text>
+<rect class="node" x="550" y="47" width="220" height="45" rx="7"/><text class="label" x="575" y="75">Rack-compatible Module</text>
+<rect class="mm" x="550" y="122" width="220" height="130" rx="8"/><text class="label" x="570" y="148">SpaceTimeProgram</text><text class="label" x="570" y="171">SpaceTimeStage4 · StageTime</text><text class="label" x="570" y="194">SpaceTimeHead · Midi</text><text class="label" x="570" y="217">TimingMonitor</text>
+<path marker-end="url(#arrow3)" class="edge" d="M660 92V122"/>
+<rect class="node" x="815" y="47" width="215" height="45" rx="7"/><text class="label" x="845" y="75">Native CoreProcessor</text>
+<rect class="mm" x="815" y="122" width="215" height="95" rx="8"/><text class="label" x="835" y="151">ProbeModule</text><text class="label" x="835" y="176">→ ProbeCore · ProbeRemote</text>
+<path marker-end="url(#arrow3)" class="edge" d="M922 92V122"/>
+<rect class="core" x="30" y="318" width="1000" height="145" rx="10"/><text class="title" x="50" y="346">Shared core types and interface relationships</text><text class="label" x="50" y="376">Program → ProgramLogic + PresetRowLogic · Stage4 → SliderTakeover[4] · Head → HeadDSP</text><text class="label" x="50" y="401">Midi → MidiCore + MidiFeedbackCore · MetaModule Program → SpaceTimeEngine · MetaModule Head → HeadRemoteController</text><text class="label" x="50" y="426">RackNeighborView implements NeighborView · RackMidiSink implements MidiOutputSink / MidiFeedbackSink</text><text class="tiny" x="50" y="448">Composition/dependency links shown as text here; they are not inheritance relationships.</text>
+</svg>
+<div class="table-wrap"><table><thead><tr><th>Adapter object</th><th>Shared-core responsibility</th><th>Source</th></tr></thead><tbody>
+<tr><td>VCV Program</td><td>ProgramLogic, PresetRowLogic; table/message adaptation</td><td><a href="../vcv/src/Program.cpp">Program.cpp</a></td></tr><tr><td>VCV Head</td><td>One HeadDSP, driven from Rack process data</td><td><a href="../vcv/src/Head.cpp">Head.cpp</a></td></tr><tr><td>VCV MIDI</td><td>MidiCore and MidiFeedbackCore plus Rack device queues</td><td><a href="../vcv/src/Midi.cpp">Midi.cpp</a></td></tr><tr><td>MetaModule Program</td><td>SpaceTimeEngine and bus publication/arbitration</td><td><a href="../metamodule/src/Program.cpp">Program.cpp</a></td></tr><tr><td>MetaModule Head</td><td>HeadRemoteController, which owns/advances HeadDSP</td><td><a href="../metamodule/src/Head.cpp">Head.cpp</a></td></tr>
+</tbody></table></div>
+</section>
+<section id="states">
+<h2>Selected state transitions</h2>
+<p>These UML-style state views show observable behavior and the main guards. Internal flags such as enable-wait, sustain-hold, one-shot completion and external-clock starvation are noted separately to avoid implying a single flat state variable.</p>
+<h3>Head run status</h3>
+<svg class="diagram" viewBox="0 0 1000 380" role="img" aria-labelledby="headstate-title headstate-desc">
+<title id="headstate-title">Head run-state transitions</title><desc id="headstate-desc">Start runs, stop stops, gated Enable and Sustain conditions hold, and guarded gate changes resume.</desc>
+<defs><marker id="arrow4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#777066"/></marker></defs>
+<rect class="state" x="55" y="137" width="190" height="72" rx="36"/><text class="title" x="112" y="166">STOPPED</text><text class="tiny" x="82" y="190">RUN_STOPPED</text>
+<rect class="state" x="405" y="137" width="190" height="72" rx="36"/><text class="title" x="461" y="166">RUNNING</text><text class="tiny" x="436" y="190">RUN_RUNNING</text>
+<rect class="hot" x="755" y="137" width="190" height="72" rx="36"/><text class="title" x="814" y="166">HOLDING</text><text class="tiny" x="778" y="190">RUN_HOLDING</text>
+<path marker-end="url(#arrow4)" class="edge" d="M245 148C300 95 355 95 405 148"/><text x="270" y="93" class="label">START edge</text>
+<path marker-end="url(#arrow4)" class="edge" d="M405 196C350 250 300 250 245 196"/><text x="291" y="275" class="label">STOP edge</text>
+<path marker-end="url(#arrow4)" class="edge" d="M595 148C650 95 700 95 755 148"/><text x="609" y="87" class="label">Enable stage waits for START &gt; 5 V</text><text x="641" y="107" class="tiny">or Sustain stage ends while START gate is high</text>
+<path marker-end="url(#arrow4)" class="edge" d="M755 196C700 250 650 250 595 196"/><text x="609" y="276" class="label">Enable: START &gt; 5 V</text><text x="634" y="296" class="tiny">Sustain: START falls; advance to next stage</text>
+<path marker-end="url(#arrow4)" class="edge" d="M500 137V55C500 28 920 28 850 137"/><text x="554" y="43" class="label">Stop-stage interval ends / one-shot boundary</text>
+<path marker-end="url(#arrow4)" class="edge" d="M850 209V315C850 345 150 345 150 209"/><text x="348" y="340" class="label">START resumes after a stop stage; one-shot restart resets to region start</text>
+<text x="55" y="365" class="tiny">Same-tick STOP wins over START. Reset/strobe/ADV can change the stage without being simple run-state transitions.</text>
+</svg>
+<div class="callout">With an external clock, missing clock edges can display HOLDING while the internal run latch remains set. Continuous addressing forces the displayed run state to STOPPED while the output follows the addressed stage. See <a href="../dsp/HeadDSP.hpp">HeadDSP.hpp</a> for the full guards and timing logic.</div>
+<h3>Per-stage timing mode</h3>
+<svg class="diagram" viewBox="0 0 1000 250" role="img" aria-labelledby="timestate-title timestate-desc">
+<title id="timestate-title">Free and synchronized stage time mode</title><desc id="timestate-desc">Free and Sync are stored per stage. A sidecar edits the Program-selected stage; in Sync the stage slider selects division and the Head supplies the clock.</desc>
+<defs><marker id="arrow5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#777066"/></marker></defs>
+<rect class="state" x="55" y="54" width="155" height="65" rx="14"/><text class="title" x="101" y="93">FREE</text>
+<rect class="state" x="295" y="54" width="155" height="65" rx="14"/><text class="title" x="341" y="93">SYNC</text>
+<path marker-end="url(#arrow5)" class="edge" d="M210 66H295"/><text class="tiny" x="221" y="51">SYNC edit</text><path marker-end="url(#arrow5)" class="edge" d="M295 108H210"/><text class="tiny" x="225" y="137">FREE edit</text>
+<rect class="core" x="520" y="30" width="205" height="112" rx="10"/><text class="title" x="539" y="60">ProgramWord</text><text class="label" x="539" y="84">timeSync per stage</text><text class="tiny" x="539" y="109">StageTable.hpp</text>
+<path marker-end="url(#arrow5)" class="edge" d="M450 87H520"/><text class="tiny" x="462" y="74">persist</text>
+<rect class="mm" x="55" y="174" width="245" height="48" rx="9"/><text class="label" x="72" y="204">Program FREE/SYNC edits selected stage</text>
+<rect class="node" x="355" y="174" width="260" height="48" rx="9"/><text class="label" x="374" y="204">STAGE4 slider → note division</text>
+<rect class="vcv" x="670" y="174" width="260" height="48" rx="9"/><text class="label" x="692" y="204">HEAD clock source → duration</text>
+<path marker-end="url(#arrow5)" class="edge" d="M300 198H355"/><path marker-end="url(#arrow5)" class="edge" d="M615 198H670"/><text x="747" y="102" class="tiny">HeadDSP reads selected stage + Head clock</text>
+</svg>
+<p class="small">In FREE, the slider retains its normal interval-time meaning. In SYNC, the same per-stage slider selects a note division; the active Head supplies the clock. For an internal-clock Head, the division scales the slider-derived free interval. Addressing remains stage-for-stage.</p>
+<h3>PROGRAM Hold Select</h3>
+<div class="tree">Not held -- CC 92 = 127 / modifier-lever hold --> Held
+Held     -- CC 92 = 0 / release -----------------> Not held
+While held, modifier presses apply to all stages. Stage navigation, sliders, Clear, and presets keep their separate behavior.</div>
+</section>
+<section id="source">
+<h2>Source map</h2>
+<p>Use the search box to narrow this file inventory. Each entry points to the implementation that owns the behavior; wrapper modules generally translate host APIs to shared-core types.</p>
+<input class="search" type="search" id="fileSearch" placeholder="Filter files by name or responsibility…" aria-label="Filter source inventory">
+<div class="table-wrap"><table id="fileTable"><thead><tr><th>Area / file</th><th>Responsibility</th></tr></thead><tbody>
+<tr><td><a href="../dsp/StageTable.hpp">dsp/StageTable.hpp</a></td><td>ProgramWord bit layout, StageTable, field operations and edit records.</td></tr><tr><td><a href="../dsp/Chain.hpp">dsp/Chain.hpp</a></td><td>VCV chain message structs, module types, run states, relays and chain enumeration.</td></tr><tr><td><a href="../dsp/HeadDSP.hpp">dsp/HeadDSP.hpp</a></td><td>Portable playhead timing, addressing, loop, gate, pulse and voltage behavior.</td></tr><tr><td><a href="../dsp/ProgramLogic.hpp">dsp/ProgramLogic.hpp</a></td><td>Selection, modifier operations, slider takeover and edit queues.</td></tr><tr><td><a href="../dsp/PresetRow.hpp">dsp/PresetRow.hpp</a></td><td>Preset/key/scale row interaction logic.</td></tr><tr><td><a href="../dsp/MidiCore.hpp">dsp/MidiCore.hpp</a></td><td>Platform-neutral input routing, clock/transport and per-head MIDI output.</td></tr><tr><td><a href="../dsp/MidiFeedback.hpp">dsp/MidiFeedback.hpp</a></td><td>Controller snapshot, delta, acknowledgement and feedback protocol.</td></tr><tr><td><a href="../dsp/SpaceTimeEngine.hpp">dsp/SpaceTimeEngine.hpp</a></td><td>Portable instrument owner: table, Program logic, MIDI and fallback heads.</td></tr><tr><td><a href="../dsp/HeadRemoteController.hpp">dsp/HeadRemoteController.hpp</a></td><td>Head configuration/control adapter shared by portable Head and fallback logic.</td></tr><tr><td><a href="../dsp/StageAnnotation.hpp">dsp/StageAnnotation.hpp</a></td><td>Pitch, cents and interval annotation data/formatting.</td></tr><tr><td><a href="../dsp/NativeModuleContracts.hpp">dsp/NativeModuleContracts.hpp</a></td><td>Shared module IDs and contracts for portable export.</td></tr><tr><td><a href="../dsp/MMModuleContracts.hpp">dsp/MMModuleContracts.hpp</a></td><td>Older MetaModule contract and bank-conversion compatibility types.</td></tr><tr><td><a href="../dsp/InstrumentId.hpp">dsp/InstrumentId.hpp</a></td><td>Instrument-ID range, clamping and formatting.</td></tr><tr><td><a href="../dsp/ExpanderLink.hpp">dsp/ExpanderLink.hpp</a></td><td>Atomic mailbox and snapshot primitives used by shared-memory buses.</td></tr><tr><td><a href="../dsp/GlueBus.hpp">dsp/GlueBus.hpp</a></td><td>VCV non-adjacent bridge queues, envelopes and registry.</td></tr><tr><td><a href="../dsp/MetaModuleBusProbe.hpp">dsp/MetaModuleBusProbe.hpp</a></td><td>Native diagnostic probe registry and role ownership.</td></tr><tr><td><a href="../dsp/MetaModuleTimingBus.hpp">dsp/MetaModuleTimingBus.hpp</a></td><td>Per-instrument timing telemetry.</td></tr><tr><td><a href="../dsp/MetaModuleRemoteBus.hpp">dsp/MetaModuleRemoteBus.hpp</a></td><td>Stage table, stage bank, head, MIDI and status registries.</td></tr>
+<tr><td><a href="../vcv/src/ChainAdapter.hpp">vcv/src/ChainAdapter.hpp</a></td><td>Rack expander buffers and neighbor-view adaptation.</td></tr><tr><td><a href="../vcv/src/SpaceTimeWidgetBase.hpp">vcv/src/SpaceTimeWidgetBase.hpp</a></td><td>Rack SVG widget bases for knobs, ports, switches, sliders.</td></tr><tr><td><a href="../vcv/widgets/spacetime_widgets.hpp">vcv/widgets/spacetime_widgets.hpp</a></td><td>Current shared spring controls, selectors, head colors and LED cluster helpers.</td></tr><tr><td><a href="../vcv/src/paneltheme.hpp">vcv/src/paneltheme.hpp</a></td><td>Theme-aware panels, runtime labels, logos and visual helpers.</td></tr><tr><td><a href="../vcv/src/plugin.cpp">vcv/src/plugin.cpp</a></td><td>VCV plugin model registration and initialization.</td></tr><tr><td><a href="../metamodule/src/plugin.cpp">metamodule/src/plugin.cpp</a></td><td>MetaModule module registration and shared registry initialization.</td></tr><tr><td><a href="../metamodule/src/RemoteBus.cpp">metamodule/src/RemoteBus.cpp</a></td><td>MetaModule remote registry definitions.</td></tr><tr><td><a href="../metamodule/src/TimingBus.cpp">metamodule/src/TimingBus.cpp</a></td><td>MetaModule timing registry definition.</td></tr><tr><td><a href="../test/Makefile">test/Makefile</a></td><td>Host-side unit-test build entry point.</td></tr>
+</tbody></table></div>
+</section>
+<section id="build">
+<h2>Build and test entry points</h2>
+<div class="table-wrap"><table><thead><tr><th>Target</th><th>Entry point</th><th>What it builds</th></tr></thead><tbody><tr><td>VCV Rack</td><td><a href="../Makefile">Makefile</a> → <a href="../vcv/Makefile">vcv/Makefile</a></td><td>VCV plugin from wildcard <code>vcv/src/*.cpp</code>, panel resources and shared DSP headers; requires Rack SDK.</td></tr><tr><td>MetaModule</td><td><a href="../metamodule/CMakeLists.txt">metamodule/CMakeLists.txt</a></td><td>Explicit MetaModule source target, assets and plugin manifest; requires MetaModule SDK.</td></tr><tr><td>Host tests</td><td><a href="../test/Makefile">test/Makefile</a></td><td>Test translation units with doctest and DSP headers only; no Rack SDK.</td></tr></tbody></table></div>
+<p class="small">The project does not currently check in a compile database or generated include graph. This HTML records target-level dependencies and implementation relationships from source/configuration review. A future generic analyzer can replace hand-maintained graph edges while preserving the explanatory notes.</p>
+</section>
+<section id="docs">
+<h2>Related documentation and authority</h2>
+<ul><li><a href="../README.md">README.md</a> — product guide and current module behavior.</li><li><a href="../MIDI_IMPLEMENTATION_CHART.md">MIDI_IMPLEMENTATION_CHART.md</a> — detailed MIDI CC, channel, feedback and acceptance reference.</li><li><a href="../MANUAL_PLAN.md">MANUAL_PLAN.md</a> — public manual coverage plan; check its planned topics against current implementation before treating it as current behavior.</li><li><a href="../METAMODULE_AUTHORING_SPEC.md">METAMODULE_AUTHORING_SPEC.md</a> and <a href="../METAMODULE_EXPANDER_BUS_PLAN.md">MetaModule specs/plans</a> — design rationale and historical decisions.</li><li><a href="../VCV_RELEASE.md">VCV_RELEASE.md</a> — release packaging and validation notes.</li></ul>
+<div class="callout"><strong>Source-of-truth order:</strong> current code and tests define behavior; plugin manifests define registered module surfaces; build files define compilation inputs. Planning documents preserve rationale and may describe earlier design stages.</div>
+</section>
+</main></div>
+<footer class="foot">SpaceTime architecture guide · generated as a self-contained HTML document · source and diagrams can be edited directly in this file.</footer>
+<script src="https://unpkg.com/vis-network@10.1.5/standalone/umd/vis-network.min.js"></script>
+<script>
+function wireFilter(inputId, tableId){var input=document.getElementById(inputId),rows=document.querySelectorAll('#'+tableId+' tbody tr');input.addEventListener('input',function(){var q=input.value.toLowerCase();rows.forEach(function(row){row.hidden=row.textContent.toLowerCase().indexOf(q)===-1;});});}
+wireFilter('moduleSearch','moduleTable');wireFilter('fileSearch','fileTable');
+(function(){
+ const container=document.getElementById('architectureNetwork');
+ if(!window.vis||!window.vis.Network){return;}
+ const colors={core:{background:'#e5efeb',border:'#548478'},ui:{background:'#f7efdc',border:'#be9847'},vcv:{background:'#e8eff6',border:'#6689aa'},mm:{background:'#f8e9dc',border:'#b77e45'},reg:{background:'#f4e8e7',border:'#b65f59'}};
+ const N=(id,label,group,detail,path)=>({id,label,group,level:({core:0,ui:1,vcv:2,mm:2,reg:3})[group],title:detail,detail,path,shape:'box',margin:10,font:{face:'system-ui',size:14,color:'#27231f'},borderWidth:1.5,color:colors[group],shapeProperties:{borderRadius:8}});
+ const nodes=new vis.DataSet([
+  N('dsp','Shared DSP / domain','core','Platform-neutral data types and behavior.','../dsp/'),
+  N('ProgramWord','ProgramWord · StageTable','core','Stage data model and edit operations; per-stage sync flag.','../dsp/StageTable.hpp'),
+  N('ProgramLogic','ProgramLogic','core','Stage selection, modifier gestures, slider takeover, and edit queues.','../dsp/ProgramLogic.hpp'),
+  N('PresetRowLogic','PresetRowLogic','core','Load / Save / Key / Scale row behavior.','../dsp/PresetRow.hpp'),
+  N('HeadDSP','HeadDSP','core','Portable playhead timing, addressing, loops, gates, and pulses.','../dsp/HeadDSP.hpp'),
+  N('MidiCore','MidiCore','core','Platform-neutral MIDI input and output routing.','../dsp/MidiCore.hpp'),
+  N('MidiFeedbackCore','MidiFeedbackCore','core','MIDI feedback snapshots, deltas, and acknowledgements.','../dsp/MidiFeedback.hpp'),
+  N('SpaceTimeEngine','SpaceTimeEngine','core','Portable instrument owner for table, logic, MIDI, and fallback heads.','../dsp/SpaceTimeEngine.hpp'),
+  N('HeadRemoteController','HeadRemoteController','core','Shared MIDI-to-head configuration and DSP controller.','../dsp/HeadRemoteController.hpp'),
+  N('NeighborView','NeighborView / bus interfaces','core','Host-neutral interface implemented by adapter views and sinks.','../dsp/Chain.hpp'),
+  N('SliderTakeover','SliderTakeover','core','Per-slider takeover state used by Stage4.','../dsp/ProgramLogic.hpp'),
+  N('StageAnnotation','StageAnnotation','core','Shared pitch, cents, and interval annotation logic for stage readouts.','../dsp/StageAnnotation.hpp'),
+  N('RemoteBus','MetaModuleRemoteBus registries','core','Shared-memory registries for relocated MetaModule stage, head, and MIDI modules.','../dsp/MetaModuleRemoteBus.hpp'),
+  N('ExpanderLink','ExpanderMailbox / Snapshot','core','Lock-free transport primitives used by MetaModule buses.','../dsp/ExpanderLink.hpp'),
+  N('GlueBus','GlueBus','core','VCV-only non-adjacent bridge queues and envelopes.','../dsp/GlueBus.hpp'),
+  N('PanelTheme','ThemedPanel + label helpers','ui','Panel color/theme handling and reusable label/branding helpers.','../vcv/src/paneltheme.hpp'),
+  N('SpringSwitch3','SpringSwitch3','ui','Three-position spring-return selector widget.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('DualSpringButton','DualSpringButton','ui','Separate upper/lower param buttons under a shared visual lever.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('DualSpringDisplay','DualSpringDisplay','ui','Shared three-frame display for paired spring controls.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('DualSpring3','addDualSpring3 / configDualSpring3','ui','Composition helper that binds the dual-button display and params.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('LatchSpringToggle','LatchSpringToggle','ui','Latching upper action paired with momentary lower action.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('DualLatchDisplay','DualLatchSpringDisplay','ui','Visual state display for continuous/strobe addressing.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('DualLatch3','addDualLatchSpring3','ui','Helper binding continuous and strobe controls to one lever.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('LatchSpringSwitch3','LatchSpringSwitch3','ui','Three-position address selector: latch up, spring down.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('Switch4','Switch4','ui','Four-position latching selector widget.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('HeadColors','kHeadColors / setHeadDot','ui','Single source of truth for head identity colors and status dots.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('StageLedCluster','addStageLedCluster','ui','Reusable selected-stage and eight-head LED cluster.','../vcv/widgets/spacetime_widgets.hpp'),
+  N('VCVProgram','Program','vcv','VCV programming anchor module.','../vcv/src/Program.cpp'),
+  N('VCVProgramWidget','ProgramWidget','vcv','Rack panel and control construction for Program.','../vcv/src/Program.cpp'),
+  N('VCVStage4','Stage4','vcv','Four-stage bank publisher / editor module.','../vcv/src/Stage4.cpp'),
+  N('VCVStage4Widget','Stage4Widget','vcv','Rack panel and control construction for Stage4.','../vcv/src/Stage4.cpp'),
+  N('VCVHead','Head','vcv','Independent Rack playhead and function generator module.','../vcv/src/Head.cpp'),
+  N('VCVHeadWidget','HeadWidget','vcv','Rack panel, head identity and playback controls.','../vcv/src/Head.cpp'),
+  N('VCVHeadAll','HeadAll','vcv','Common transport and playback controls module.','../vcv/src/HeadAll.cpp'),
+  N('VCVHeadAllWidget','HeadAllWidget','vcv','Rack panel and common head controls.','../vcv/src/HeadAll.cpp'),
+  N('VCVMidi','Midi','vcv','Rack MIDI device I/O and feedback adapter module.','../vcv/src/Midi.cpp'),
+  N('VCVMidiWidget','MidiWidget','vcv','Rack panel and MIDI controls.','../vcv/src/Midi.cpp'),
+  N('GlueEndpoint','GlueEndpoint','vcv','Shared VCV expander endpoint base.','../vcv/src/Glue.cpp'),
+  N('GlueLeft','GlueLeft','vcv','Left-side VCV expander bridge module.','../vcv/src/Glue.cpp'),
+  N('GlueRight','GlueRight','vcv','Right-side VCV expander bridge module.','../vcv/src/Glue.cpp'),
+  N('GlueWidget','GlueWidget<TModule>','vcv','Shared panel and link-status UI for both Glue endpoints.','../vcv/src/Glue.cpp'),
+  N('GlueReadout','GlueReadout','vcv','Small runtime link/mode status display embedded in both Glue panels.','../vcv/src/Glue.cpp'),
+  N('GlueLeftWidget','GlueLeftWidget','vcv','Left-side Glue module widget.','../vcv/src/Glue.cpp'),
+  N('GlueRightWidget','GlueRightWidget','vcv','Right-side Glue module widget.','../vcv/src/Glue.cpp'),
+  N('MetaProgram','SpaceTimeProgram','mm','MetaModule program wrapper and portable engine owner.','../metamodule/src/Program.cpp'),
+  N('MetaProgramWidget','SpaceTimeProgramWidget','mm','MetaModule Program panel and control construction.','../metamodule/src/Program.cpp'),
+  N('MetaHead','SpaceTimeHead','mm','Relocated MetaModule playhead wrapper.','../metamodule/src/Head.cpp'),
+  N('MetaHeadWidget','SpaceTimeHeadWidget','mm','MetaModule Head panel and control construction.','../metamodule/src/Head.cpp'),
+  N('MetaStage4','SpaceTimeStage4','mm','MetaModule stage-bank publisher.','../metamodule/src/Stage4.cpp'),
+  N('MetaStage4Widget','SpaceTimeStage4Widget','mm','MetaModule Stage4 panel and control construction.','../metamodule/src/Stage4.cpp'),
+  N('MetaStageTime','SpaceTimeStageTime','mm','MetaModule selected-stage timing sidecar.','../metamodule/src/StageTime.cpp'),
+  N('MetaStageTimeWidget','SpaceTimeStageTimeWidget','mm','Native MetaModule buttons/lights for stage timing.','../metamodule/src/StageTime.cpp'),
+  N('MetaMidi','SpaceTimeMidi','mm','MetaModule MIDI status monitor.','../metamodule/src/Midi.cpp'),
+  N('MetaMidiWidget','SpaceTimeMidiWidget','mm','MetaModule MIDI monitor panel.','../metamodule/src/Midi.cpp'),
+  N('MetaTimingMonitor','SpaceTimeTimingMonitor','mm','MetaModule timing telemetry display module.','../metamodule/src/TimingMonitor.cpp'),
+  N('MetaTimingMonitorWidget','SpaceTimeTimingMonitorWidget','mm','MetaModule timing monitor panel.','../metamodule/src/TimingMonitor.cpp'),
+  N('ProbeModule','ProbeModule','mm','Native CoreProcessor-based shared probe implementation.','../metamodule/src/Probe.cpp'),
+  N('ProbeCore','ProbeCore','mm','Registered diagnostic core-side probe.','../metamodule/src/Probe.cpp'),
+  N('ProbeRemote','ProbeRemote','mm','Registered diagnostic remote-side probe.','../metamodule/src/Probe.cpp'),
+  N('Probe','BusProbeCore / BusProbeRemote models','mm','Plugin registrations for the native diagnostic pair.','../metamodule/src/Probe.cpp'),
+  N('RackModuleBase','rack::engine::Module','vcv','VCV and MetaModule Rack-compat module base.','../vcv/src/plugin.hpp'),
+  N('RackWidgetBase','rack::app::ModuleWidget','vcv','VCV and MetaModule Rack-compat panel base.','../vcv/src/plugin.hpp'),
+  N('CoreProcessorBase','CoreProcessor','mm','Native MetaModule processor base for probes.','../metamodule/src/Probe.cpp'),
+  N('WidgetTest','WidgetTest','vcv','Development-only widget exerciser module.','../vcv/src/WidgetTest.cpp'),
+  N('WidgetTestWidget','WidgetTestWidget','vcv','Widget exerciser panel.','../vcv/src/WidgetTest.cpp'),
+  N('VCVRegistry','VCV plugin registration','reg','Registered module models in VCV plugin init.','../vcv/src/plugin.cpp'),
+  N('MMRegistry','MetaModule registration','reg','Registered MetaModule models in plugin initialization.','../metamodule/src/plugin.cpp')
+ ]);
+ const edges=new vis.DataSet([
+  {from:'VCVProgram',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'VCVStage4',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'VCVHead',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'VCVHeadAll',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'VCVMidi',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'WidgetTest',to:'RackModuleBase',label:'inherits',kind:'inherits'},
+  {from:'VCVProgramWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'VCVStage4Widget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'VCVHeadWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'VCVHeadAllWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'VCVMidiWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'GlueWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'WidgetTestWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},
+  {from:'GlueLeft',to:'GlueEndpoint',label:'inherits',kind:'inherits'},{from:'GlueRight',to:'GlueEndpoint',label:'inherits',kind:'inherits'},{from:'GlueEndpoint',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'GlueLeftWidget',to:'GlueWidget',label:'inherits',kind:'inherits'},{from:'GlueRightWidget',to:'GlueWidget',label:'inherits',kind:'inherits'},
+  {from:'MetaProgram',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'MetaStage4',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'MetaStageTime',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'MetaHead',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'MetaMidi',to:'RackModuleBase',label:'inherits',kind:'inherits'},{from:'MetaTimingMonitor',to:'RackModuleBase',label:'inherits',kind:'inherits'},
+  {from:'MetaProgramWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'MetaStage4Widget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'MetaStageTimeWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'MetaHeadWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'MetaMidiWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},{from:'MetaTimingMonitorWidget',to:'RackWidgetBase',label:'inherits',kind:'inherits'},
+  {from:'ProbeModule',to:'CoreProcessorBase',label:'inherits',kind:'inherits'},{from:'ProbeCore',to:'ProbeModule',label:'inherits',kind:'inherits'},{from:'ProbeRemote',to:'ProbeModule',label:'inherits',kind:'inherits'},
+  {from:'VCVProgram',to:'VCVProgramWidget',label:'paired model',kind:'uses'},{from:'VCVStage4',to:'VCVStage4Widget',label:'paired model',kind:'uses'},{from:'VCVHead',to:'VCVHeadWidget',label:'paired model',kind:'uses'},{from:'VCVHeadAll',to:'VCVHeadAllWidget',label:'paired model',kind:'uses'},{from:'VCVMidi',to:'VCVMidiWidget',label:'paired model',kind:'uses'},{from:'GlueLeft',to:'GlueLeftWidget',label:'paired model',kind:'uses'},{from:'GlueRight',to:'GlueRightWidget',label:'paired model',kind:'uses'},
+  {from:'MetaProgram',to:'MetaProgramWidget',label:'paired model',kind:'uses'},{from:'MetaStage4',to:'MetaStage4Widget',label:'paired model',kind:'uses'},{from:'MetaStageTime',to:'MetaStageTimeWidget',label:'paired model',kind:'uses'},{from:'MetaHead',to:'MetaHeadWidget',label:'paired model',kind:'uses'},{from:'MetaMidi',to:'MetaMidiWidget',label:'paired model',kind:'uses'},{from:'MetaTimingMonitor',to:'MetaTimingMonitorWidget',label:'paired model',kind:'uses'},
+  {from:'VCVProgram',to:'ProgramLogic',label:'owns',kind:'owns'},{from:'VCVProgram',to:'PresetRowLogic',label:'owns',kind:'owns'},
+  {from:'VCVStage4',to:'SliderTakeover',label:'owns ×4',kind:'owns'},{from:'VCVStage4',to:'StageAnnotation',label:'uses',kind:'uses'},{from:'MetaStage4',to:'StageAnnotation',label:'uses',kind:'uses'},
+  {from:'MetaProgram',to:'RemoteBus',label:'publishes / claims',kind:'uses'},{from:'MetaHead',to:'RemoteBus',label:'claims head',kind:'uses'},{from:'MetaStage4',to:'RemoteBus',label:'publishes bank',kind:'uses'},{from:'RemoteBus',to:'ExpanderLink',label:'uses transport',kind:'uses'},{from:'GlueWidget',to:'GlueBus',label:'uses',kind:'uses'},{from:'GlueWidget',to:'GlueReadout',label:'composes',kind:'owns'},{from:'VCVHead',to:'HeadDSP',label:'owns',kind:'owns'},
+  {from:'VCVMidi',to:'MidiCore',label:'owns',kind:'owns'},{from:'VCVMidi',to:'MidiFeedbackCore',label:'owns',kind:'owns'},
+  {from:'MetaProgram',to:'SpaceTimeEngine',label:'owns',kind:'owns'},{from:'MetaHead',to:'HeadRemoteController',label:'owns',kind:'owns'},
+  {from:'SpaceTimeEngine',to:'ProgramLogic',label:'contains',kind:'owns'},{from:'SpaceTimeEngine',to:'MidiCore',label:'contains',kind:'owns'},
+  {from:'HeadRemoteController',to:'HeadDSP',label:'owns / drives',kind:'owns'},
+  {from:'VCVProgramWidget',to:'DualSpring3',label:'uses',kind:'uses'},{from:'VCVProgramWidget',to:'PanelTheme',label:'uses',kind:'uses'},{from:'VCVProgramWidget',to:'StageLedCluster',label:'uses',kind:'uses'},
+  {from:'VCVStage4Widget',to:'StageLedCluster',label:'uses',kind:'uses'},{from:'VCVStage4Widget',to:'PanelTheme',label:'uses',kind:'uses'},
+  {from:'VCVHeadWidget',to:'Switch4',label:'uses',kind:'uses'},{from:'VCVHeadWidget',to:'HeadColors',label:'uses',kind:'uses'},{from:'VCVHeadWidget',to:'DualLatch3',label:'uses',kind:'uses'},{from:'VCVHeadWidget',to:'PanelTheme',label:'uses',kind:'uses'},
+  {from:'VCVHeadAllWidget',to:'Switch4',label:'uses',kind:'uses'},{from:'VCVHeadAllWidget',to:'LatchSpringSwitch3',label:'uses',kind:'uses'},
+  {from:'VCVMidiWidget',to:'PanelTheme',label:'uses',kind:'uses'},{from:'GlueWidget',to:'PanelTheme',label:'uses',kind:'uses'},
+  {from:'DualSpring3',to:'DualSpringButton',label:'composes',kind:'owns'},{from:'DualSpring3',to:'DualSpringDisplay',label:'composes',kind:'owns'},
+  {from:'DualLatch3',to:'LatchSpringToggle',label:'composes',kind:'owns'},{from:'DualLatch3',to:'DualLatchDisplay',label:'composes',kind:'owns'},
+  {from:'LatchSpringSwitch3',to:'SpringSwitch3',label:'inherits',kind:'inherits'},
+  {from:'VCVRegistry',to:'VCVProgram',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'VCVStage4',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'VCVHead',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'VCVHeadAll',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'VCVMidi',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'GlueLeft',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'GlueRight',label:'registers',kind:'uses'},{from:'VCVRegistry',to:'WidgetTest',label:'registers (hidden)',kind:'uses'},{from:'WidgetTest',to:'WidgetTestWidget',label:'paired model',kind:'uses'},
+  {from:'MMRegistry',to:'MetaProgram',label:'registers',kind:'uses'},{from:'MMRegistry',to:'MetaHead',label:'registers',kind:'uses'},{from:'MMRegistry',to:'MetaStage4',label:'registers',kind:'uses'},{from:'MMRegistry',to:'MetaStageTime',label:'registers',kind:'uses'},{from:'MMRegistry',to:'MetaTimingMonitor',label:'registers',kind:'uses'},{from:'MMRegistry',to:'Probe',label:'registers',kind:'uses'},{from:'Probe',to:'ProbeCore',label:'registers model',kind:'uses'},{from:'Probe',to:'ProbeRemote',label:'registers model',kind:'uses'},
+  {from:'MMRegistry',to:'MetaMidi',label:'registers',kind:'uses'},
+  {from:'ProgramWord',to:'dsp',label:'data model',kind:'uses'},{from:'ProgramLogic',to:'ProgramWord',label:'edits',kind:'uses'},{from:'HeadDSP',to:'ProgramWord',label:'reads stage',kind:'uses'},
+  {from:'NeighborView',to:'dsp',label:'interface family',kind:'uses'},{from:'MidiFeedbackCore',to:'MidiCore',label:'companion protocol',kind:'uses'}
+ ].map(e=>({...e,arrows:'to',font:{size:11,align:'middle',background:'#fbfaf6'},color:{color:e.kind==='inherits'?'#8e564d':e.kind==='owns'?'#547b71':'#8a8277',highlight:'#c34e45'},dashes:e.kind==='uses'})));
+ const network=new vis.Network(container,{nodes,edges},{
+  autoResize:true,physics:false,interaction:{hover:true,navigationButtons:true,keyboard:{enabled:true},multiselect:true},
+  layout:{hierarchical:{enabled:true,direction:'LR',sortMethod:'directed',levelSeparation:285,nodeSpacing:135,treeSpacing:185,blockShifting:true,edgeMinimization:true,parentCentralization:true}},
+  nodes:{shape:'box',margin:10,font:{face:'system-ui',size:14,color:'#27231f'},borderWidth:1.5,shadow:{enabled:true,color:'#30241718',size:5,x:1,y:2}},
+  edges:{smooth:{type:'cubicBezier',forceDirection:'horizontal',roundness:.35},width:1.3,selectionWidth:2},
+  groups:{core:{color:colors.core},ui:{color:colors.ui},vcv:{color:colors.vcv},mm:{color:colors.mm},reg:{color:colors.reg}}
+ });
+ const title=document.getElementById('graphDetailTitle'),text=document.getElementById('graphDetailText'),link=document.getElementById('graphDetailLink');
+ network.on('selectNode',function(e){const n=nodes.get(e.nodes[0]);title.textContent=n.label;text.textContent=n.detail;link.href=n.path;link.hidden=!n.path;});
+ const search=document.getElementById('graphSearch');search.addEventListener('input',function(){const q=search.value.trim().toLowerCase();if(!q){nodes.update(nodes.get().map(n=>({id:n.id,color:colors[n.group]})));return;}const matches=nodes.get().filter(n=>(n.label+' '+n.detail).toLowerCase().includes(q));if(matches.length){network.selectNodes([matches[0].id]);network.focus(matches[0].id,{scale:1.1,animation:true});}});
+ document.querySelectorAll('.edge-filter').forEach(function(box){box.addEventListener('change',function(){const active=Array.from(document.querySelectorAll('.edge-filter:checked')).map(x=>x.value);edges.forEach(function(e){edges.update({id:e.id,hidden:!active.includes(e.kind)});});});});
+ network.once('afterDrawing',function(){network.fit({animation:false});});
+})();
+</script>
+</body>
+</html>

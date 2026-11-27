@@ -170,6 +170,28 @@ private:
 	}
 };
 
+// Per-head overrides for the five sequencer flags. The shared ProgramWord
+// remains the Head All layer; a head's private bit is ORed with that shared
+// value at playback time, so changing Head All never erases private setup.
+enum HeadFlagBits : uint8_t {
+	HEAD_FLAG_STOP = 1u << 0,
+	HEAD_FLAG_SUSTAIN = 1u << 1,
+	HEAD_FLAG_ENABLE = 1u << 2,
+	HEAD_FLAG_FIRST = 1u << 3,
+	HEAD_FLAG_LAST = 1u << 4,
+};
+
+inline uint8_t headFlagBit(Field field) {
+	switch (field) {
+		case Field::Stop: return HEAD_FLAG_STOP;
+		case Field::Sustain: return HEAD_FLAG_SUSTAIN;
+		case Field::Enable: return HEAD_FLAG_ENABLE;
+		case Field::First: return HEAD_FLAG_FIRST;
+		case Field::Last: return HEAD_FLAG_LAST;
+		default: return 0;
+	}
+}
+
 // Limited-range octave offset in octaves (-2..+2) from field value 0..4.
 inline int limitedOctaveOffset(uint8_t fieldValue) {
 	return (int)fieldValue - 2;
@@ -237,12 +259,15 @@ struct StageTable {
 	float voltage[kMaxStages];
 	float time[kMaxStages];
 	ProgramWord program[kMaxStages];
+	uint8_t headFlags[kMaxStages][kMaxHeads]; // five private flag bits per stage/head
 	uint8_t count;  // valid stages, 0..64 (= 4 x block count)
 
 	StageTable() : count(0) {
 		for (int i = 0; i < kMaxStages; i++) {
 			voltage[i] = 0.f;
 			time[i] = 0.5f;
+			for (int h = 0; h < kMaxHeads; h++)
+				headFlags[i][h] = 0;
 			// program[i] default-constructs to kClearWord
 		}
 	}
@@ -251,8 +276,10 @@ struct StageTable {
 // Reset all program words to the Clear state. Slider values are NOT touched:
 // hardware Clear leaves sliders at their physical position (blocks own them).
 inline void clearProgram(StageTable& t) {
-	for (int i = 0; i < kMaxStages; i++)
+	for (int i = 0; i < kMaxStages; i++) {
 		t.program[i] = ProgramWord();
+		for (int h = 0; h < kMaxHeads; ++h) t.headFlags[i][h] = 0;
+	}
 }
 
 // ---- Edit ops (anchor -> blocks, rightward expander payload) ---------------
@@ -261,10 +288,11 @@ struct EditOp {
 	Field field;
 	float value;  // program fields: non-negative integral; sliders: V / normalized
 	uint8_t flags;
+	uint8_t targetHeadMask; // zero = shared ProgramWord; otherwise private head flags
 
-	EditOp() : stageIndex(0), field(Field::Quantize), value(0.f), flags(0) {}
-	EditOp(uint8_t s, Field f, float v, uint8_t opFlags = 0)
-		: stageIndex(s), field(f), value(v), flags(opFlags) {}
+	EditOp() : stageIndex(0), field(Field::Quantize), value(0.f), flags(0), targetHeadMask(0) {}
+	EditOp(uint8_t s, Field f, float v, uint8_t opFlags = 0, uint8_t headMask = 0)
+		: stageIndex(s), field(f), value(v), flags(opFlags), targetHeadMask(headMask) {}
 };
 
 enum EditOpFlags : uint8_t {
@@ -296,6 +324,27 @@ inline bool apply(StageTable& t, const EditOp& op) {
 
 	if (op.value < 0.f || op.value != std::floor(op.value))
 		return false;
+	if (op.field == Field::ClearWord && op.targetHeadMask == 0) {
+		if (!setProgramField(t.program[op.stageIndex], op.field, (uint32_t)op.value))
+			return false;
+		for (int h = 0; h < kMaxHeads; h++)
+			t.headFlags[op.stageIndex][h] = 0;
+		return true;
+	}
+	if (op.targetHeadMask) {
+		uint8_t bit = headFlagBit(op.field);
+		if (!bit || op.value > 1.f)
+			return false;
+		for (int h = 0; h < kMaxHeads; h++) {
+			if (!(op.targetHeadMask & (1u << h)))
+				continue;
+			if (op.value > 0.5f)
+				t.headFlags[op.stageIndex][h] |= bit;
+			else
+				t.headFlags[op.stageIndex][h] &= (uint8_t)~bit;
+		}
+		return true;
+	}
 	return setProgramField(t.program[op.stageIndex], op.field, (uint32_t)op.value);
 }
 
@@ -305,11 +354,14 @@ struct BlockSegment {
 	float voltage[kStagesPerBlock];
 	float time[kStagesPerBlock];
 	ProgramWord program[kStagesPerBlock];
+	uint8_t headFlags[kStagesPerBlock][kMaxHeads];
 
 	BlockSegment() {
 		for (int i = 0; i < kStagesPerBlock; i++) {
 			voltage[i] = 0.f;
 			time[i] = 0.5f;
+			for (int h = 0; h < kMaxHeads; h++)
+				headFlags[i][h] = 0;
 		}
 	}
 };
@@ -328,6 +380,8 @@ inline int concatenate(const BlockSegment* blocks, int blockCount, StageTable& o
 			out.voltage[s] = blocks[b].voltage[i];
 			out.time[s] = blocks[b].time[i];
 			out.program[s] = blocks[b].program[i];
+			for (int h = 0; h < kMaxHeads; h++)
+				out.headFlags[s][h] = blocks[b].headFlags[i][h];
 		}
 	}
 	out.count = (uint8_t)(blockCount * kStagesPerBlock);

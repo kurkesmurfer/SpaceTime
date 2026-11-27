@@ -48,12 +48,18 @@ struct PanelText : Widget {
 
 extern Plugin* pluginInstance;
 
+// UI-safe identity query used by Program when a Head module is selected.
+// Kept as a tiny interface so module implementations remain separate files.
+struct HeadTargetProvider {
+	virtual ~HeadTargetProvider() {}
+	virtual int spacetimeHeadId() const = 0;
+};
+
 extern Model* modelProgram;
 extern Model* modelStage4;
 extern Model* modelHead;
 extern Model* modelHeadAll;
 extern Model* modelMidi;
-extern Model* modelStageTime;
 extern Model* modelGlueLeft;
 extern Model* modelGlueRight;
 extern Model* modelWidgetTest;  // WP3 dev-only; hide at release (WP8)

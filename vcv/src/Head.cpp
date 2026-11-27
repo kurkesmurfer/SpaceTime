@@ -5,6 +5,7 @@
 #include "HeadDSP.hpp"
 #include "NativeModuleContracts.hpp"
 #include "TimeMultiplierQuantity.hpp"
+#include <atomic>
 
 // ============================================================================
 // HEAD — WP7 integrated.
@@ -15,7 +16,7 @@
 // The 12HP widget positions below match Panels/Head.panelgen.
 // ============================================================================
 
-struct Head : Module {
+struct Head : Module, HeadTargetProvider {
 	enum ParamId {
 		START_PARAM,
 		STOP_PARAM,
@@ -74,6 +75,8 @@ struct Head : Module {
 	spacetime::Globals globals;
 	spacetime::ScaleKey scaleKey;
 	int headId = 0;
+	std::atomic<int> uiHeadId{0};
+	int spacetimeHeadId() const override { return uiHeadId.load(std::memory_order_relaxed); }
 	uint8_t portableInstrumentId = 0;
 	bool chainOk = false;
 
@@ -219,6 +222,7 @@ struct Head : Module {
 				globals = bm->globals;
 				scaleKey = bm->scaleKey;
 				headId = bm->hopIndex;
+				uiHeadId.store(headId, std::memory_order_relaxed);
 				portableInstrumentId = bm->instrumentId;
 				if (bm->midiClockSeq != lastMidiClockSeq) {
 					lastMidiClockSeq = bm->midiClockSeq;
@@ -431,7 +435,7 @@ struct Head : Module {
 		resetPending = false;
 		strobePending = false;
 
-		dsp.tick(table, ext, globals, scaleKey, cfg, sig, args.sampleTime, out);
+		dsp.tick(table, ext, globals, scaleKey, cfg, sig, args.sampleTime, out, (uint8_t)headId);
 
 		outputs[CV_OUTPUT].setVoltage(out.cv);
 		outputs[TIME_OUTPUT].setVoltage(out.timeOut);

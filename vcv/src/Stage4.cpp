@@ -51,6 +51,7 @@ struct Stage4 : Module {
 
 	// Owned per-stage state (persisted)
 	spacetime::ProgramWord program[4];
+	uint8_t headFlags[4][spacetime::kMaxHeads] = {};
 	spacetime::SliderTakeover takeV[4], takeT[4];
 
 	// Expander plumbing (buffers owned here, allocated with the module)
@@ -90,6 +91,7 @@ struct Stage4 : Module {
 	void onReset() override {
 		for (int s = 0; s < 4; s++) {
 			program[s] = spacetime::ProgramWord();
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) headFlags[s][h] = 0;
 			takeV[s].release();
 			takeT[s].release();
 		}
@@ -164,7 +166,23 @@ struct Stage4 : Module {
 					}
 				}
 				else if (op.value >= 0.f && op.value == std::floor(op.value)) {
-					if (setProgramField(program[local], op.field, (uint32_t)op.value))
+					if (op.targetHeadMask) {
+						uint8_t bit = headFlagBit(op.field);
+						if (bit && op.value <= 1.f) {
+							for (int h = 0; h < kMaxHeads; ++h) if (op.targetHeadMask & (1u << h)) {
+								if (op.value > 0.5f) headFlags[local][h] |= bit;
+								else headFlags[local][h] &= (uint8_t)~bit;
+							}
+							appliedNow++;
+						}
+					}
+					else if (op.field == Field::ClearWord) {
+						if (setProgramField(program[local], op.field, (uint32_t)op.value)) {
+							for (int h = 0; h < kMaxHeads; ++h) headFlags[local][h] = 0;
+							appliedNow++;
+						}
+					}
+					else if (setProgramField(program[local], op.field, (uint32_t)op.value))
 						appliedNow++;
 				}
 			}
@@ -195,6 +213,7 @@ struct Stage4 : Module {
 					seg.voltage[s] = effVoltage(s);
 					seg.time[s] = effTime(s);
 					seg.program[s] = program[s];
+					for (int h = 0; h < kMaxHeads; ++h) seg.headFlags[s][h] = headFlags[s][h];
 				}
 				const BlockToAnchorMsg* rm = rightPort.consume(rightExpander);
 				const StageTable* fromRight =
@@ -231,6 +250,13 @@ struct Stage4 : Module {
 		for (int s = 0; s < 4; s++)
 			json_array_append_new(words, json_integer((json_int_t)program[s].bits));
 		json_object_set_new(root, "program", words);
+		json_t* privateFlags = json_array();
+		for (int s = 0; s < 4; ++s) {
+			json_t* row = json_array();
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) json_array_append_new(row, json_integer(headFlags[s][h]));
+			json_array_append_new(privateFlags, row);
+		}
+		json_object_set_new(root, "headFlags", privateFlags);
 
 		json_t* take = json_array();
 		for (int s = 0; s < 4; s++) {
@@ -250,6 +276,15 @@ struct Stage4 : Module {
 	}
 
 	void dataFromJson(json_t* root) override {
+		json_t* privateFlags = json_object_get(root, "headFlags");
+		if (privateFlags && json_is_array(privateFlags)) for (int s = 0; s < 4; ++s) {
+			json_t* row = json_array_get(privateFlags, s);
+			if (!row || !json_is_array(row)) continue;
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+				json_t* value = json_array_get(row, h);
+				if (value && json_is_integer(value)) headFlags[s][h] = (uint8_t)(json_integer_value(value) & 0x1f);
+			}
+		}
 		json_t* words = json_object_get(root, "program");
 		if (words) {
 			for (int s = 0; s < 4; s++) {

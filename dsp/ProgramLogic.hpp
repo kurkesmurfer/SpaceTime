@@ -180,6 +180,23 @@ public:
 		return n;
 	}
 
+	int emitHeadModifier(Field f, int dir, const StageTable& t, uint8_t headMask,
+	                      EditOp* out, int maxOps) {
+		uint8_t bit = headFlagBit(f);
+		if (!bit || !headMask || maxOps <= 0) return 0;
+		int n = 0;
+		forEachTarget(t, [&](int s) {
+			bool set = false;
+			for (int h = 0; h < kMaxHeads; ++h)
+				if ((headMask & (1u << h)) && (t.headFlags[s][h] & bit)) set = true;
+			bool next = dir > 0;
+			if (set != next && n < maxOps)
+				out[n++] = EditOp((uint8_t)s, f, next ? 1.f : 0.f, 0, headMask);
+		});
+		if (applyToAllStages() && bulkOnce_) bulkOnce_ = false;
+		return n;
+	}
+
 	bool applyToAllStages() const {
 		return scrollActive() || selectHeld_ || bulkOnce_;
 	}

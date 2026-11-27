@@ -287,11 +287,15 @@ inline void blockRelayLeft(const BlockSegment& own, const StageTable* fromRight,
 		out.table.voltage[i] = own.voltage[i];
 		out.table.time[i] = own.time[i];
 		out.table.program[i] = own.program[i];
+		for (int h = 0; h < kMaxHeads; h++)
+			out.table.headFlags[i][h] = own.headFlags[i][h];
 	}
 	for (int i = 0; i < rightCount; i++) {
 		out.table.voltage[kStagesPerBlock + i] = fromRight->voltage[i];
 		out.table.time[kStagesPerBlock + i] = fromRight->time[i];
 		out.table.program[kStagesPerBlock + i] = fromRight->program[i];
+		for (int h = 0; h < kMaxHeads; h++)
+			out.table.headFlags[kStagesPerBlock + i][h] = fromRight->headFlags[i][h];
 	}
 	out.table.count = (uint8_t)(kStagesPerBlock + rightCount);
 	out.valid = true;
@@ -374,7 +378,28 @@ inline int applyOpsToSegment(BlockSegment& seg, const AnchorToBlocksMsg& msg, in
 		else {
 			if (op.value < 0.f || op.value != std::floor(op.value))
 				continue;
-			if (setProgramField(seg.program[local], op.field, (uint32_t)op.value))
+			if (op.targetHeadMask) {
+				uint8_t bit = headFlagBit(op.field);
+				if (!bit || op.value > 1.f)
+					continue;
+				for (int h = 0; h < kMaxHeads; h++) {
+					if (!(op.targetHeadMask & (1u << h)))
+						continue;
+					if (op.value > 0.5f)
+						seg.headFlags[local][h] |= bit;
+					else
+						seg.headFlags[local][h] &= (uint8_t)~bit;
+				}
+				applied++;
+			}
+			else if (op.field == Field::ClearWord) {
+				if (setProgramField(seg.program[local], op.field, (uint32_t)op.value)) {
+					for (int h = 0; h < kMaxHeads; h++)
+						seg.headFlags[local][h] = 0;
+					applied++;
+				}
+			}
+			else if (setProgramField(seg.program[local], op.field, (uint32_t)op.value))
 				applied++;
 		}
 	}

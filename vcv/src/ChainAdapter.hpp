@@ -59,15 +59,9 @@ inline bool modelIs(rack::engine::Module* m, rack::plugin::Model* m1,
 	return isRequested;
 }
 
-// Stage Time is an out-of-band shared-state control surface. When placed in
-// the horizontal chain it must not terminate the expander topology, so chain
-// participants look through it to the next actual chain module.
 inline rack::engine::Module* chainNeighbor(rack::engine::Module* self, bool right) {
 	if (!self) return NULL;
 	rack::engine::Module* n = right ? self->rightExpander.module : self->leftExpander.module;
-	int guard = 0;
-	while (n && n->model == modelStageTime && guard++ < 16)
-		n = right ? n->rightExpander.module : n->leftExpander.module;
 	return n;
 }
 
