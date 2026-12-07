@@ -58,7 +58,7 @@ namespace spacetime {
 class MetaModuleStageTableRegistry {
 public:
 	static const unsigned kBusCount = kInstrumentIdCount;
-	static const unsigned kFieldCount = kMaxStages * 3 + 1;  // voltage, time, program.bits, count
+	static const unsigned kFieldCount = kMaxStages * (3 + kMaxHeads) + 1;
 
 	// Caller is responsible for only calling this from the module that holds
 	// Core ownership (mirrors publishBank/publishHead's "caller must hold
@@ -106,27 +106,33 @@ public:
 	// cares about one of the two (unlikely, but cheap to allow) isn't forced
 	// to pay for both on every read, and so neither payload's field count
 	// has to change if the other one ever does.
-	static const unsigned kContextFieldCount = 8 + 6 + 2 + 1;  // ExtInputs, Globals, ScaleKey, selection
+	static const unsigned kContextFieldCount = 8 + 6 + 2 + 1 + 1 + 1;
 
 	void publishContext(unsigned busIndex, const ExtInputs& ext, const Globals& globals,
-			const ScaleKey& scaleKey, uint8_t selectedStage) {
+			const ScaleKey& scaleKey, uint8_t selectedStage,
+			uint8_t displayOwner = 0xff, uint32_t displayCancelSeq = 0) {
 		uint32_t fields[kContextFieldCount];
-		packContext(ext, globals, scaleKey, selectedStage, fields);
+		packContext(ext, globals, scaleKey, selectedStage, displayOwner, displayCancelSeq, fields);
 		contextBus(busIndex).publish(fields);
 	}
 
 	bool readContext(unsigned busIndex, bool coreValid, ExtInputs& ext, Globals& globals,
-			ScaleKey& scaleKey, uint8_t* selectedStage = nullptr) {
+			ScaleKey& scaleKey, uint8_t* selectedStage = nullptr,
+			uint8_t* displayOwner = nullptr, uint32_t* displayCancelSeq = nullptr) {
 		if (!coreValid) {
 			ext = ExtInputs();
 			globals = Globals();
 			scaleKey = ScaleKey();
+			if (displayOwner) *displayOwner = 0xff;
+			if (displayCancelSeq) *displayCancelSeq = 0;
 			return false;
 		}
 		if (contextBus(busIndex).heartbeat() == 0) {
 			ext = ExtInputs();
 			globals = Globals();
 			scaleKey = ScaleKey();
+			if (displayOwner) *displayOwner = 0xff;
+			if (displayCancelSeq) *displayCancelSeq = 0;
 			return false;
 		}
 		uint32_t fields[kContextFieldCount];
@@ -136,12 +142,19 @@ public:
 		Globals nextGlobals;
 		ScaleKey nextScaleKey;
 		uint8_t nextSelectedStage = 0;
-		unpackContext(fields, nextExt, nextGlobals, nextScaleKey, &nextSelectedStage);
+		uint8_t nextDisplayOwner = 0xff;
+		uint32_t nextDisplayCancelSeq = 0;
+		unpackContext(fields, nextExt, nextGlobals, nextScaleKey, &nextSelectedStage,
+			&nextDisplayOwner, &nextDisplayCancelSeq);
 		ext = nextExt;
 		globals = nextGlobals;
 		scaleKey = nextScaleKey;
 		if (selectedStage)
 			*selectedStage = nextSelectedStage;
+		if (displayOwner)
+			*displayOwner = nextDisplayOwner;
+		if (displayCancelSeq)
+			*displayCancelSeq = nextDisplayCancelSeq;
 		return true;
 	}
 
@@ -159,7 +172,7 @@ private:
 	}
 
 	static void packContext(const ExtInputs& ext, const Globals& globals, const ScaleKey& scaleKey,
-			uint8_t selectedStage,
+			uint8_t selectedStage, uint8_t displayOwner, uint32_t displayCancelSeq,
 			uint32_t (&fields)[kContextFieldCount]) {
 		for (int i = 0; i < 4; i++) {
 			fields[i] = floatToBits(ext.v[i]);
@@ -170,14 +183,17 @@ private:
 		fields[10] = globals.slopeLaw;
 		fields[11] = globals.addressScale;
 		fields[12] = globals.pulseRetrig ? 1u : 0u;
-		fields[13] = floatToBits(globals.pulseTime);
+		fields[13] = floatToBits(globals.pulseTimeControl);
 		fields[14] = scaleKey.key;
 		fields[15] = scaleKey.scale;
 		fields[16] = selectedStage;
+		fields[17] = displayOwner;
+		fields[18] = displayCancelSeq;
 	}
 
 	static void unpackContext(const uint32_t (&fields)[kContextFieldCount], ExtInputs& ext,
-			Globals& globals, ScaleKey& scaleKey, uint8_t* selectedStage) {
+			Globals& globals, ScaleKey& scaleKey, uint8_t* selectedStage,
+			uint8_t* displayOwner, uint32_t* displayCancelSeq) {
 		for (int i = 0; i < 4; i++) {
 			ext.v[i] = bitsToFloat(fields[i]);
 			ext.connected[i] = fields[4 + i] != 0;
@@ -187,11 +203,15 @@ private:
 		globals.slopeLaw = (uint8_t)fields[10];
 		globals.addressScale = (uint8_t)fields[11];
 		globals.pulseRetrig = fields[12] != 0;
-		globals.pulseTime = bitsToFloat(fields[13]);
+		globals.pulseTimeControl = bitsToFloat(fields[13]);
 		scaleKey.key = (uint8_t)fields[14];
 		scaleKey.scale = (uint8_t)fields[15];
 		if (selectedStage)
 			*selectedStage = (uint8_t)fields[16];
+		if (displayOwner)
+			*displayOwner = (uint8_t)fields[17];
+		if (displayCancelSeq)
+			*displayCancelSeq = fields[18];
 	}
 
 	static void pack(const StageTable& table, uint32_t (&fields)[kFieldCount]) {
@@ -199,8 +219,10 @@ private:
 			fields[i * 3 + 0] = floatToBits(table.voltage[i]);
 			fields[i * 3 + 1] = floatToBits(table.time[i]);
 			fields[i * 3 + 2] = table.program[i].bits;
+			for (int h = 0; h < kMaxHeads; ++h)
+				fields[kMaxStages * 3 + i * kMaxHeads + h] = table.headFlags[i][h];
 		}
-		fields[kMaxStages * 3] = table.count;
+		fields[kMaxStages * (3 + kMaxHeads)] = table.count;
 	}
 
 	static void unpack(const uint32_t (&fields)[kFieldCount], StageTable& table) {
@@ -208,71 +230,14 @@ private:
 			table.voltage[i] = bitsToFloat(fields[i * 3 + 0]);
 			table.time[i] = bitsToFloat(fields[i * 3 + 1]);
 			table.program[i] = ProgramWord(fields[i * 3 + 2]);
+			for (int h = 0; h < kMaxHeads; ++h)
+				table.headFlags[i][h] = (uint8_t)fields[kMaxStages * 3 + i * kMaxHeads + h];
 		}
-		table.count = (uint8_t)fields[kMaxStages * 3];
+		table.count = (uint8_t)fields[kMaxStages * (3 + kMaxHeads)];
 	}
 
 	ExpanderSnapshot<kFieldCount> buses_[kBusCount];
 	ExpanderSnapshot<kContextFieldCount> contextBuses_[kBusCount];
-};
-
-// Selected-stage timing mode commands from the small Stage Time sidecar to
-// Program. The command targets the Program's current selected stage at send
-// time; Program remains the sole owner and publisher of the stage table.
-class MetaModuleStageTimeRegistry {
-public:
-	static const unsigned kBusCount = kInstrumentIdCount;
-	static const unsigned kFieldCount = 2; // stage index, sync enabled
-	static const unsigned kSelectionFieldCount = 2;
-
-	void publishSelection(unsigned busIndex, uint8_t stage, bool sync) {
-		uint32_t fields[kSelectionFieldCount] = {stage, sync ? 1u : 0u};
-		selectionBus(busIndex).publish(fields);
-	}
-
-	bool readSelection(unsigned busIndex, uint32_t& sequence, uint8_t& stage, bool& sync) {
-		ExpanderSnapshot<kSelectionFieldCount>& target = selectionBus(busIndex);
-		uint32_t before = target.heartbeat();
-		if (before == 0) return false;
-		uint32_t fields[kSelectionFieldCount];
-		if (!target.read(fields) || before != target.heartbeat()) return false;
-		sequence = before;
-		stage = (uint8_t)fields[0];
-		sync = fields[1] != 0;
-		return true;
-	}
-
-	void publishMode(unsigned busIndex, uint8_t stage, bool sync) {
-		uint32_t fields[kFieldCount] = {stage, sync ? 1u : 0u};
-		bus(busIndex).publish(fields);
-	}
-
-	bool readMode(unsigned busIndex, uint32_t& sequence, uint8_t& stage, bool& sync) {
-		ExpanderSnapshot<kFieldCount>& target = bus(busIndex);
-		uint32_t before = target.heartbeat();
-		if (before == 0)
-			return false;
-		uint32_t fields[kFieldCount];
-		if (!target.read(fields))
-			return false;
-		uint32_t after = target.heartbeat();
-		if (before != after)
-			return false;
-		sequence = after;
-		stage = (uint8_t)fields[0];
-		sync = fields[1] != 0;
-		return true;
-	}
-
-private:
-	ExpanderSnapshot<kFieldCount>& bus(unsigned index) {
-		return buses_[index < kBusCount ? index : 0];
-	}
-	ExpanderSnapshot<kSelectionFieldCount>& selectionBus(unsigned index) {
-		return selectionBuses_[index < kBusCount ? index : 0];
-	}
-	ExpanderSnapshot<kFieldCount> buses_[kBusCount];
-	ExpanderSnapshot<kSelectionFieldCount> selectionBuses_[kBusCount];
 };
 
 // ---- Per-head MIDI CC + shared transport (Core -> HeadRemote, EB8) --------
@@ -490,7 +455,7 @@ private:
 struct MetaModuleStageBankBus {
 	// The final two fields carry an event-style focus request. The sequence
 	// distinguishes an intentional viewer action from reflected Program state.
-	static const unsigned kFieldCount = kStagesPerBlock * 3 + 2;
+	static const unsigned kFieldCount = kStagesPerBlock * (3 + kMaxHeads) + 2;
 
 	std::atomic<uint32_t> owner{0};
 	std::atomic<uint32_t> count{0};
@@ -609,9 +574,11 @@ private:
 			fields[i * 3 + 0] = floatToBits(segment.voltage[i]);
 			fields[i * 3 + 1] = floatToBits(segment.time[i]);
 			fields[i * 3 + 2] = segment.program[i].bits;
+			for (int h = 0; h < kMaxHeads; ++h)
+				fields[kStagesPerBlock * 3 + i * kMaxHeads + h] = segment.headFlags[i][h];
 		}
-		fields[kStagesPerBlock * 3] = focusedStage;
-		fields[kStagesPerBlock * 3 + 1] = focusSequence;
+		fields[kStagesPerBlock * (3 + kMaxHeads)] = focusedStage;
+		fields[kStagesPerBlock * (3 + kMaxHeads) + 1] = focusSequence;
 	}
 
 	static void unpackBlockSegment(const uint32_t (&fields)[MetaModuleStageBankBus::kFieldCount],
@@ -620,11 +587,13 @@ private:
 			segment.voltage[i] = bitsToFloat(fields[i * 3 + 0]);
 			segment.time[i] = bitsToFloat(fields[i * 3 + 1]);
 			segment.program[i] = ProgramWord(fields[i * 3 + 2]);
+			for (int h = 0; h < kMaxHeads; ++h)
+				segment.headFlags[i][h] = (uint8_t)fields[kStagesPerBlock * 3 + i * kMaxHeads + h];
 		}
 		if (focusedStage)
-			*focusedStage = (uint8_t)fields[kStagesPerBlock * 3];
+			*focusedStage = (uint8_t)fields[kStagesPerBlock * (3 + kMaxHeads)];
 		if (focusSequence)
-			*focusSequence = fields[kStagesPerBlock * 3 + 1];
+			*focusSequence = fields[kStagesPerBlock * (3 + kMaxHeads) + 1];
 	}
 
 	static bool claim(std::atomic<uint32_t>& owner, uint32_t token) {
@@ -649,7 +618,7 @@ private:
 
 struct MetaModuleHeadConfigBus {
 	static const unsigned kFieldCount = 10;       // HeadConfig's fields
-	static const unsigned kOutputFieldCount = 10; // HeadOut's ten fields
+	static const unsigned kOutputFieldCount = 11; // HeadOut's fields
 
 	std::atomic<uint32_t> owner{0};
 	std::atomic<uint32_t> count{0};
@@ -820,6 +789,7 @@ private:
 		fields[7] = out.currentStage;
 		fields[8] = floatToBits(out.phase);
 		fields[9] = out.runState;
+		fields[10] = out.display ? 1u : 0u;
 	}
 
 	static void unpackHeadOut(const uint32_t (&fields)[MetaModuleHeadConfigBus::kOutputFieldCount],
@@ -834,6 +804,7 @@ private:
 		out.currentStage = (uint8_t)fields[7];
 		out.phase = bitsToFloat(fields[8]);
 		out.runState = (uint8_t)fields[9];
+		out.display = fields[10] != 0;
 	}
 
 	static bool claim(std::atomic<uint32_t>& owner, uint32_t token) {

@@ -250,7 +250,7 @@ constexpr float POLY_X = 84.f + RIGHT_SHIFT, POLY_Y = 114.f;
 			"Pulse retrigger", {"Continuous across adjacent pulse stages",
 			"Hardware-compatible retrigger notch"});
 		configParam<PulseTimeQuantity>(PULSE_TIME_PARAM, 0.f, 1.f, 0.5f,
-			"Pulse/retrigger time", " ms")->displayPrecision = 2;
+			"Pulse/retrigger range", "%")->displayPrecision = 0;
 		configLight(TIME_MODE_FREE_LIGHT, "Selected stage uses Free timing");
 		configLight(TIME_MODE_SYNC_LIGHT, "Selected stage uses Sync timing");
 		configParam(INSTRUMENT_PARAM, 0.f, 15.f, 0.f, "Instrument ID", "", 0.f, 1.f, 1.f)->snapEnabled = true;
@@ -336,7 +336,7 @@ constexpr float POLY_X = 84.f + RIGHT_SHIFT, POLY_Y = 114.f;
 		float dt = args.sampleTime * divider.getDivision();
 		using namespace spacetime;
 		globals.pulseRetrig = params[PULSE_RETRIG_PARAM].getValue() > 0.5f;
-		globals.pulseTime = pulseTimeFromControl(params[PULSE_TIME_PARAM].getValue());
+		globals.pulseTimeControl = params[PULSE_TIME_PARAM].getValue();
 		midiKeyFeedback = std::fmax(0.f, midiKeyFeedback - dt);
 		midiScaleFeedback = std::fmax(0.f, midiScaleFeedback - dt);
 
@@ -940,77 +940,6 @@ struct ProgramWidget : ModuleWidget {
 		setPanel(spacetime::createThemedPanel(
 			asset::plugin(pluginInstance, "res/Program-light.svg"),
 			asset::plugin(pluginInstance, "res/Program.svg")));
-
-#ifndef METAMODULE
-		spacetime::addHeaderLockup(this, 101.6f, "Program", 24.16f);
-		spacetime::addSubtitle(this, 50.8f, 10.2f, "PROGRAMMING SECTION");
-		spacetime::addKnobLabel(this, DISPLAY_X, 13.2f, "STAGE");
-		spacetime::addKnobLabel(this, SCROLL_X, 13.2f, "SELECT");
-		spacetime::addKnobLabel(this, CLEAR_X, 13.2f, "CLEAR");
-		spacetime::addKnobLabel(this, PULSE1_X, 13.2f, "PULSE 1");
-		spacetime::addKnobLabel(this, PULSE2_X, 13.2f, "PULSE 2");
-		spacetime::addSectionHeading(this, 37.f, 30.5f, "OUTPUT VOLTAGE");
-		spacetime::addKnobLabel(this, TIME_MODE_X, 34.9f, "TIME MODE");
-		spacetime::addMicroLabel(this, TIME_MODE_X + 7.8f, 39.f, "FREE");
-		spacetime::addMicroLabel(this, TIME_MODE_X + 7.8f, 45.f, "SYNC");
-		spacetime::addKnobLabel(this, QUANT_X, 34.9f, "QUANT");
-		spacetime::addKnobLabel(this, SLOPE_X, 34.9f, "SLOPE");
-		spacetime::addKnobLabel(this, RANGE_X, 34.9f, "RANGE");
-		spacetime::addKnobLabel(this, VSRC_X, 34.9f, "SOURCE");
-		spacetime::addCvLabel(this, QUANT_X, 49.4f, "CONT");
-		spacetime::addCvLabel(this, SLOPE_X, 49.4f, "STEP");
-		spacetime::addCvLabel(this, VSRC_X, 49.4f, "INT / EXT");
-		spacetime::addMicroLabel(this, SLOPE_X + 7.8f, 39.6f, "1");
-		spacetime::addMicroLabel(this, SLOPE_X + 7.8f, 43.6f, "2");
-		spacetime::addMicroLabel(this, RANGE_X + 8.f, 38.6f, "F");
-		spacetime::addMicroLabel(this, RANGE_X + 8.f, 41.6f, "H");
-		spacetime::addMicroLabel(this, RANGE_X + 8.f, 44.6f, "L");
-		spacetime::addCvLabel(this, 37.f, 53.0f, "LIMITED RANGE / OCTAVE");
-		{
-			static const char* ltdNames[5] = {"-2", "-1", "0", "+1", "+2"};
-			for (int i = 0; i < 5; i++)
-				spacetime::addCvLabel(this, LTD_X0 + LTD_PITCH * i, 62.2f, ltdNames[i]);
-		}
-		{
-			static const char* modeNames[5] = {"STOP", "SUST", "ENBL", "FIRST", "LAST"};
-			for (int i = 0; i < 5; i++)
-				spacetime::addKnobLabel(this, MODE_X0 + MODE_PITCH * i, 87.f, modeNames[i]);
-		}
-		spacetime::addSectionHeading(this, 39.f, 91.2f, "INTERVAL TIME");
-		{
-			static const char* trangeLabels[4] = {".03", ".3", "3", "30"};
-			for (int i = 0; i < 4; i++)
-				spacetime::addCvLabel(this, TRANGE_X0 + TRANGE_PITCH * i, 100.9f, trangeLabels[i]);
-		}
-		spacetime::addMicroLabel(this, 52.5f, 100.9f, "SEC");
-		spacetime::addCvLabel(this, TSRC_X, 103.f, "SOURCE");
-		spacetime::addSectionHeading(this, 39.f, 107.3f, "PRESETS / KEY / SCALE");
-		{
-			static const char* notes[12] = {"C", "C#", "D", "D#", "E", "F",
-				"F#", "G", "G#", "A", "A#", "B"};
-			for (int i = 0; i < 12; i++)
-				spacetime::addMicroLabel(this, PRESET_X0 + PRESET_PITCH * i, 115.f, notes[i]);
-		}
-		spacetime::addKnobLabel(this, LOAD_X, 122.9f, "LOAD");
-		spacetime::addKnobLabel(this, SAVE_X, 122.9f, "SAVE");
-		spacetime::addKnobLabel(this, KEY_X, 122.9f, "KEY");
-		spacetime::addKnobLabel(this, SCALE_X, 122.9f, "SCALE");
-		spacetime::addSectionHeading(this, EXT_X - 2.f, 14.2f, "EXTERNAL");
-		for (int i = 0; i < 4; i++) {
-			static const char* extNames[4] = {"A", "B", "C", "D"};
-			spacetime::addIoLabel(this, EXT_X - 5.7f, EXT_Y0 + EXT_PITCH * i, extNames[i]);
-		}
-		spacetime::addIoLabel(this, PULSE_RETRIG_X, 57.5f, "PULSE");
-		spacetime::addIoLabel(this, PULSE_RETRIG_X, 61.5f, "RETRIG");
-		spacetime::addMicroLabel(this, PULSE_RETRIG_X - 5.f, 63.f, "ON");
-		spacetime::addMicroLabel(this, PULSE_RETRIG_X - 5.f, 71.f, "OFF");
-		spacetime::addMicroLabel(this, PULSE_TIME_X, 85.f, "TIME");
-		spacetime::addMicroLabel(this, LTD_SELECTOR_X, 64.f, "SELECT");
-		spacetime::addMicroLabel(this, TRANGE_SELECTOR_X, 101.f, "SELECT");
-		spacetime::addIoLabel(this, INSTRUMENT_DISPLAY_X + 5.f, 87.8f, "ID");
-		spacetime::addIoLabel(this, POLY_X, 104.9f, "POLY");
-		spacetime::addIoLabel(this, POLY_X, 117.9f, "OUT");
-#endif
 
 		StageCountDisplay* display = createWidget<StageCountDisplay>(mm2px(Vec(8.f, 16.5f)));
 		display->box.size = mm2px(Vec(12.f, 7.f));

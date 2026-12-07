@@ -19,12 +19,16 @@ using namespace rack;
 namespace spacetime {
 
 // ---- Color tokens (Collide design_handoff README, "Colors" table) ----
-inline NVGcolor colorTitle()        { return nvgRGB(0xd8, 0xcc, 0xb8); }
-inline NVGcolor colorSubtitle()     { return nvgRGB(0x8a, 0x7e, 0x70); }
-inline NVGcolor colorLabelPrimary() { return nvgRGB(0xb7, 0xac, 0x9d); }
-inline NVGcolor colorLabelSection() { return nvgRGB(0x7b, 0x6f, 0x62); }
-inline NVGcolor colorLabelCV()      { return nvgRGB(0x8a, 0x7e, 0x70); }
-inline NVGcolor colorLabelIO()      { return nvgRGB(0xcf, 0xc2, 0xaf); }
+// The light panel background is also the dark-panel ink. Using one shared
+// high-contrast color keeps every label tier readable and visually related
+// across the dark versions of all SpaceTime modules.
+inline NVGcolor colorDarkPanelText() { return nvgRGB(0xe7, 0xe4, 0xde); }
+inline NVGcolor colorTitle()        { return colorDarkPanelText(); }
+inline NVGcolor colorSubtitle()     { return colorDarkPanelText(); }
+inline NVGcolor colorLabelPrimary() { return colorDarkPanelText(); }
+inline NVGcolor colorLabelSection() { return colorDarkPanelText(); }
+inline NVGcolor colorLabelCV()      { return colorDarkPanelText(); }
+inline NVGcolor colorLabelIO()      { return colorDarkPanelText(); }
 
 inline NVGcolor colorTitleLight()        { return nvgRGB(0x2b, 0x25, 0x20); }
 inline NVGcolor colorSubtitleLight()     { return nvgRGB(0x5f, 0x56, 0x4d); }

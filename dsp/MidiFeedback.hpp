@@ -63,10 +63,10 @@ struct ProgramFeedbackState {
 	ScaleKey scaleKey;
 	bool pulseRetrig;
 	bool bulkArmed;
-	float pulseTime;
+	float pulseTimeControl;
 
 	ProgramFeedbackState()
-		: selectedStage(0), pulseRetrig(true), bulkArmed(false), pulseTime(0.001f) {}
+		: selectedStage(0), pulseRetrig(true), bulkArmed(false), pulseTimeControl(0.5f) {}
 };
 
 struct MidiFeedbackState {
@@ -123,7 +123,7 @@ inline void collectProgramFeedbackState(const AnchorToHeadsMsg* broadcast,
 	state.program.scaleKey = broadcast->scaleKey;
 	state.program.pulseRetrig = broadcast->globals.pulseRetrig;
 	state.program.bulkArmed = broadcast->bulkArmed;
-	state.program.pulseTime = broadcast->globals.pulseTime;
+	state.program.pulseTimeControl = broadcast->globals.pulseTimeControl;
 }
 
 class MidiFeedbackCore {
@@ -387,8 +387,7 @@ private:
 		out[27] = word.timeSource() ? 127 : 0;
 		out[28] = word.pulse1() ? 127 : 0;
 		out[29] = word.pulse2() ? 127 : 0;
-		float pulseControl = pulseControlFromTime(state.program.pulseTime);
-		out[30] = clampByte((int)std::floor(pulseControl * 127.f + 0.5f));
+		out[30] = clampByte((int)std::floor(state.program.pulseTimeControl * 127.f + 0.5f));
 	}
 
 	static int programOutputCc(int index) {

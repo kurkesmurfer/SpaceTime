@@ -67,8 +67,10 @@ takeover and never moves the handles.
 
 ### 3.2 PROGRAM commands
 
-PROGRAM CC 93 sets Pulse/retrigger time continuously: 0-127 maps to the panel
-control scale (0.1 ms minimum, 1 ms midpoint, 15 ms maximum).
+PROGRAM CC 93 sets the normalized Pulse/retrigger range continuously. The
+Head converts that setting to a pulse duration relative to the stage it is
+playing (up to 25% of that stage's interval); feedback CC 113 reports the
+normalized setting, not a single absolute duration shared by all Heads.
 
 These messages use the PROGRAM-controls channel.
 
@@ -143,7 +145,7 @@ range through the normal PROGRAM edit logic.
 | 89 | Key | 12 equal bins over 0-127: C through B | `0,12,23,35,46,58,69,81,92,104,115,127` |
 | 90 | Scale | 3 equal bins: Major, Minor, Chromatic | `0,64,127` |
 | 91 | Pulse Retrig | `<64` Off, `>=64` On | `0,127` |
-| 93 | Pulse/retrigger time | Continuous 0-127, panel scale | Absolute `0-127` |
+| 93 | Pulse/retrigger range | Continuous 0-127, normalized panel setting | Absolute `0-127` |
 
 Key and Scale directly update the current PROGRAM musical state; they do not
 simulate the modal panel button sequence. Pulse Retrig directly moves the
@@ -486,12 +488,13 @@ RUN/STOP/HOLD LED combination.
 | 110 | Selected-stage time source: `0` Internal, `127` External |
 | 111 | Selected-stage Pulse 1 flag: `0` Off, `127` On |
 | 112 | Selected-stage Pulse 2 flag: `0` Off, `127` On |
-| 113 | Pulse/retrigger time: normalized panel scale `0-127` |
+| 113 | Pulse/retrigger range: normalized panel setting `0-127` |
 
 PROGRAM feedback remaps old logical CC 0-4 to output CC 94-98, and old CC
-16-29 to output CC 99-112. Pulse Time is output CC 113. Changing selected
+16-29 to output CC 99-112. Pulse/retrigger range is output CC 113. Changing selected
 stage emits CC 94 followed by CC 99-112 for the newly selected stage. PROGRAM
-snapshots include CC 94-98 and CC 99-113.
+snapshots include CC 94-98 and CC 99-113. CC 113 returns the range-control
+position; actual pulse duration depends on each Head's current stage timing.
 
 ### 8.6 Stage values (configured Stage channel; default 15)
 

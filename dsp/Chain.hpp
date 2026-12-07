@@ -25,27 +25,35 @@
 
 namespace spacetime {
 
-static const uint32_t kChainProtocolVersion = 10;
+static const uint32_t kChainProtocolVersion = 11;
 static const int kMidiHeadControls = 19;
 static const int kHeadAllControls = 13;  // HEAD CC map without exclusive Display
 static const int kMaxMidiProgramEvents = 64;
 
-// Pulse timing control: 0.1 ms at minimum, 1 ms at midpoint, 15 ms at max.
-// The two logarithmic segments keep 1 ms centered on the panel control.
-inline float pulseTimeFromControl(float control) {
+// Convert the normalized PROGRAM pulse control to an event width using the
+// duration of the stage that owns the event. The control keeps the familiar
+// 0.1 ms -> 1 ms lower half when the stage is at least 4 ms long; above that,
+// its upper half rises logarithmically to 25% of the stage. For shorter stages
+// the whole range scales smoothly down, keeping the 50% reset position useful.
+inline float pulseTimeFromControl(float control, float stageDuration) {
 	if (control < 0.f) control = 0.f;
 	if (control > 1.f) control = 1.f;
-	if (control <= 0.5f)
-		return 0.0001f * std::pow(10.f, control * 2.f);
-	return 0.001f * std::pow(15.f, (control - 0.5f) * 2.f);
-}
-
-inline float pulseControlFromTime(float seconds) {
-	if (seconds < 0.0001f) seconds = 0.0001f;
-	if (seconds > 0.015f) seconds = 0.015f;
-	if (seconds <= 0.001f)
-		return 0.5f * std::log10(seconds / 0.0001f);
-	return 0.5f + 0.5f * std::log(seconds / 0.001f) / std::log(15.f);
+	if (stageDuration < 0.f) stageDuration = 0.f;
+	const float maxTime = 0.25f * stageDuration;
+	if (maxTime <= 0.f)
+		return 0.f;
+	const float minTime = std::fmin(0.0001f, maxTime * 0.1f);
+	// Retain the 1 ms midpoint for stages >= 4 ms. Below that, move the
+	// logarithmic knee smoothly toward the 25% ceiling as the stage shortens.
+	const float midpoint = maxTime >= 0.001f
+		? 0.001f
+		: maxTime * std::sqrt(maxTime / 0.001f);
+	if (control <= 0.5f) {
+		const float x = control * 2.f;
+		return minTime * std::pow(midpoint / minTime, x);
+	}
+	const float x = (control - 0.5f) * 2.f;
+	return midpoint * std::pow(maxTime / midpoint, x);
 }
 
 // Hardware-style per-Head TIME MULT control. The normalized half-way point
@@ -76,11 +84,11 @@ struct Globals {
 	uint8_t slopeLaw;     // 0 = linear, 1 = exponential
 	uint8_t addressScale; // 0 = self-normalizing 0-10 V, 1 = fixed 0.5 V/stage
 	bool pulseRetrig;     // hardware-compatible P1/P2 low notch at stage boundaries
-	float pulseTime;      // ALL/EOC high time and P1/P2 retrigger low time, seconds
+	float pulseTimeControl; // normalized setting; each Head scales it to its stage duration
 
 	Globals()
 		: slewFrac1(0.25f), slewFrac2(0.5f), slopeLaw(0), addressScale(0),
-	  pulseRetrig(true), pulseTime(0.001f) {}
+	  pulseRetrig(true), pulseTimeControl(0.5f) {}
 };
 
 struct ScaleKey {
@@ -149,7 +157,7 @@ struct MidiProgramEvent {
 	uint8_t type;    // MidiProgramEventType
 	uint8_t index;   // field/button/stage/slot index, depending on type
 	uint8_t value;   // raw MIDI value or small enum
-	float fvalue;    // scaled slider value or normalized Pulse Time when applicable
+	float fvalue;    // scaled slider value or normalized control value when applicable
 	uint8_t flags;   // EDIT_OP_* presentation/takeover behavior for slider events
 
 	MidiProgramEvent()

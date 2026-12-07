@@ -84,6 +84,10 @@ Time uses PROGRAM CC 93 and is reported at CC 113. The development feedback
 probe responds on CC 117 with version byte 2; the first release version byte
 is still to be chosen.
 
+The saved nanoKONTROL2/Midilize layout is documented in
+[`docs/NANOKONTROL2.md`](docs/NANOKONTROL2.md). Its companion scripts need a
+protocol-v2 update before they are compatible with the current MIDI mapping.
+
 Placement: `[HEAD ALL][HEAD]…[HEAD][PROGRAM][STAGE4]…[STAGE4]`, all touching — a gap or
 foreign module ends the chain on that side. Stage numbering runs
 left-to-right across the blocks; head 1 sits next to PROGRAM, counting
@@ -106,8 +110,8 @@ stretch the address range by note duration.
 
 FREE/SYNC edits follow PROGRAM's normal apply-to-all behavior: arming
 **Apply next edit to ALL stages** (the count display shows `AL`) or holding
-MIDI CC 92 applies FREE/SYNC to all stages. The former VCV StageTime sidecar is
-retired; the MetaModule sidecar remains until its UI is adapted separately.
+MIDI CC 92 applies FREE/SYNC to all stages. MetaModule Program provides paired
+FREE/SYNC buttons and uses a Head Display selection as the private flag target.
 
 ### Panel theme
 
@@ -182,12 +186,15 @@ fastest value of the range.
 **Pulses.** PULSE 1/2 add a gate on the stage, high for the stage's full
 interval. PROGRAM's PULSE RETRIG switch enables a low-going notch between
 consecutive flagged stages, so each stage can produce a fresh edge
-(hardware-verified). Its TIME control sets that notch and the high pulse
-lengths of ALL and EOC together: 0.1 ms at minimum, 1 ms at midpoint, and
-15 ms at maximum. At the default midpoint, all three event durations remain
-1 ms. Pulse Time is also available at PROGRAM-channel MIDI CC 93 and feedback
-CC 113. Switch retrigger off to merge adjacent Pulse 1/2 stages into one
-continuous gate; ALL and EOC keep using the selected high-pulse length.
+(hardware-verified). The Pulse/retrigger range control sets that notch and
+the high pulse lengths of ALL and EOC together. Each Head scales the control
+to the interval of the relevant stage: the maximum is 25% of that interval.
+The logarithmic midpoint is 1 ms for stages at least 4 ms long and scales
+down for shorter stages, so the 25% ceiling is always respected. Double-click
+reset returns the knob to its known 50% midpoint. Pulse/retrigger range is
+also available on PROGRAM-channel MIDI CC 93 and is reported as the normalized
+setting on feedback CC 113. Switch retrigger off to merge adjacent Pulse 1/2
+stages into one continuous gate; ALL and EOC keep using the selected range.
 
 **Presets, key, scale.** LOAD or SAVE, then a numbered button (12 slots,
 stored in the patch). KEY then 1–12 selects C…B; SCALE then 10/11/12 selects
@@ -298,7 +305,8 @@ Scaling is 1 V/oct (originals used 2.4 V/oct; the 248t already converts).
 Undocumented behaviours pending hardware measurement are named constants:
 slew fractions (menu), continuous-mode interpolation (off), pendulum
 endpoint repeat (off), limited-range octave offsets (−2…+2 assumed). Pulse
-event and retrigger timing is adjustable from 0.1–15 ms, with 1 ms at midpoint.
+event and retrigger timing scales with the stage interval, up to 25% of that
+interval; the midpoint targets 1 ms on stages of at least 4 ms.
 
 ## Licence and credits
 

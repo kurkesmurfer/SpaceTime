@@ -287,14 +287,13 @@ struct GlueReadout : Widget {
 template <typename TModule>
 struct GlueWidget : ModuleWidget {
 	explicit GlueWidget(TModule* module, const char* lightPanel,
-	                   const char* darkPanel, const char* direction) {
+	                   const char* darkPanel) {
 		setModule(module);
 		setPanel(spacetime::createThemedPanel(
 			asset::plugin(pluginInstance, lightPanel),
 			asset::plugin(pluginInstance, darkPanel)));
-#ifndef METAMODULE
-		spacetime::addVerticalHeaderLockup(this, 10.16f, "Glue", direction);
-#endif
+		// Static title and side marker are rendered from the matching
+		// GlueLeft/GlueRight PanelGenerator artwork.
 		addChild(createLightCentered<MediumLight<GreenRedLight>>(
 			mm2px(Vec(5.08f, 48.2f)), module, GlueEndpoint::LINK_LIGHT_GREEN));
 		GlueReadout* readout = new GlueReadout;
@@ -326,13 +325,13 @@ struct GlueWidget : ModuleWidget {
 struct GlueLeftWidget : GlueWidget<GlueLeft> {
 	explicit GlueLeftWidget(GlueLeft* module)
 		: GlueWidget<GlueLeft>(module, "res/GlueLeft-light.svg",
-			"res/GlueLeft.svg", "<") {}
+			"res/GlueLeft.svg") {}
 };
 
 struct GlueRightWidget : GlueWidget<GlueRight> {
 	explicit GlueRightWidget(GlueRight* module)
 		: GlueWidget<GlueRight>(module, "res/GlueRight-light.svg",
-			"res/GlueRight.svg", ">") {}
+			"res/GlueRight.svg") {}
 };
 
 } // namespace

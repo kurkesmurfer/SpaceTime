@@ -11,7 +11,6 @@
 // ============================================================================
 
 namespace LayoutHA {
-constexpr float CX = 25.4f;
 constexpr float BTN_X0 = 9.4f, BTN_PITCH = 11.f, BTN_Y = 21.5f;
 constexpr float STATUS_Y = 30.5f;
 constexpr float ADDR_Y = 45.f;
@@ -229,47 +228,6 @@ struct HeadAllWidget : ModuleWidget {
 		setPanel(spacetime::createThemedPanel(
 			asset::plugin(pluginInstance, "res/HeadAll-light.svg"),
 			asset::plugin(pluginInstance, "res/HeadAll.svg")));
-
-#ifndef METAMODULE
-		spacetime::addHeaderLockup(this, 50.8f, "Head All", 23.27f);
-		spacetime::addSubtitle(this, CX, 10.2f, "COMMON CONTROL");
-		spacetime::addSectionHeading(this, CX, 14.7f, "TRANSPORT");
-		static const char* btnNames[4] = {"START", "STOP", "ADV", "RST"};
-		for (int i = 0; i < 4; i++)
-			spacetime::addCvLabel(this, BTN_X0 + BTN_PITCH * i, 26.5f, btnNames[i]);
-		spacetime::addMicroLabel(this, LINK_X, 33.8f, "LINK");
-
-		spacetime::addSectionHeading(this, 9.f, 37.7f, "ADDRESS");
-		spacetime::addCvLabel(this, ADDR_KNOB_X, 53.f, "ADDRESS");
-		spacetime::addMicroLabel(this, ADDR_SRC_X, 40.f, "EXT");
-		spacetime::addMicroLabel(this, ADDR_SRC_X, 50.6f, "INT");
-		spacetime::addMicroLabel(this, ADDR_MODE_X + 5.f, 41.f, "CONT");
-		spacetime::addMicroLabel(this, ADDR_MODE_X + 5.f, 45.f, "SEQ");
-		spacetime::addMicroLabel(this, ADDR_MODE_X + 5.f, 49.f, "STRB");
-
-		spacetime::addSectionHeading(this, 9.f, 57.0f, "PLAYBACK");
-		spacetime::addCvLabel(this, DIR_X, 71.8f, "DIRECTION");
-		spacetime::addMicroLabel(this, CLKSRC_X + 5.4f, 58.6f, "VCLK");
-		spacetime::addMicroLabel(this, CLKSRC_X + 5.4f, 62.0f, "MIDI");
-		spacetime::addMicroLabel(this, CLKSRC_X + 5.4f, 65.4f, "CV");
-		spacetime::addMicroLabel(this, CLKSRC_X + 5.4f, 68.8f, "INT");
-		spacetime::addCvLabel(this, CLKDIV_X, 71.8f, "DIV / MULT");
-		spacetime::addCvLabel(this, TIMECV_X, 83.8f, "TIME CV");
-		spacetime::addMicroLabel(this, LOOP_X + 5.6f, 74.f, "ALL");
-		spacetime::addMicroLabel(this, LOOP_X + 5.6f, 78.f, "F-L");
-		spacetime::addMicroLabel(this, LOOP_X + 5.6f, 82.f, "1-SHOT");
-		spacetime::addMicroLabel(this, LINK_X, 83.8f, "ALL");
-
-		spacetime::addMicroLabel(this, 7.5f, 86.8f, "INPUTS");
-		static const char* in1[4] = {"START", "STOP", "ADV", "STRB"};
-		static const char* in2[4] = {"ADDR", "CLK", "TIME", "RST"};
-		for (int i = 0; i < 4; i++) {
-			spacetime::addIoLabel(this, JACK_X0 + JACK_PITCH * i, IN1_Y + 6.7f, in1[i]);
-			spacetime::addIoLabel(this, JACK_X0 + JACK_PITCH * i, IN2_Y + 6.7f, in2[i]);
-		}
-		spacetime::addSectionHeading(this, CX, 119.7f, "COMMON HEAD BUS");
-		spacetime::addManufacturerWordmark(this, 50.8f);
-#endif
 
 		addParam(createParamCentered<VCVButton>(mm2px(Vec(BTN_X0, BTN_Y)), module, HeadAll::START_PARAM));
 		addParam(createParamCentered<VCVButton>(mm2px(Vec(BTN_X0 + BTN_PITCH, BTN_Y)), module, HeadAll::STOP_PARAM));

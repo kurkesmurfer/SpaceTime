@@ -10,6 +10,7 @@
 #include "../../vcv/src/PulseTimeQuantity.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 
 using namespace rack;
@@ -97,6 +98,8 @@ namespace {
 		INTERNAL_SCALE_PARAM,
 		BULK_PARAM,
 		STAGE_BANKS_PARAM,
+		TIME_SYNC_DOWN_PARAM,
+		TIME_FREE_UP_PARAM,
 		PARAMS_LEN
 	};
 	enum InputId {
@@ -145,6 +148,9 @@ namespace {
 		KEY_LIGHT,
 		SCALE_LIGHT,
 		INSTRUMENT_DISPLAY,
+		TIME_MODE_FREE_LIGHT,
+		TIME_MODE_SYNC_LIGHT,
+		ENUMS(HEAD_FLAG_LIGHTS, 5 * 8 * 3),
 		LIGHTS_LEN
 	};
 
@@ -177,6 +183,7 @@ namespace {
 	spacetime::PresetRowLogic presetRow;
 	dsp::SchmittTrigger ltdTrigger[5];
 	dsp::SchmittTrigger trangeTrigger[4];
+	dsp::SchmittTrigger timeSyncTrigger, timeFreeTrigger;
 	dsp::ClockDivider controlDivider;
 	float midiLight = 0.f;
 	float clockLight = 0.f;
@@ -188,7 +195,12 @@ namespace {
 	uint32_t midiInSeq = 0;
 	uint32_t midiClkSeq = 0;
 	uint32_t midiOutSeq = 0;
-	uint32_t lastStageTimeModeSeq[spacetime::kInstrumentIdCount] = {};
+	int displayOwner = -1;
+	bool prevDisplay[spacetime::kMaxHeads] = {};
+	uint8_t patchedHeadsMask = 0;
+	uint32_t displayCancelSeq = 0;
+	std::atomic<uint8_t> patchedHeadsMaskForUi{0};
+	std::atomic<uint8_t> subsetFlagRowsForUi{0};
 	uint32_t busToken = timingBusRegistry.makeToken();
 	int instrumentId = 0;
 	bool ownsTimingBus = false;
@@ -240,7 +252,7 @@ namespace {
 		configSwitch(PULSE_RETRIG_PARAM, 0.f, 1.f, 1.f, "Pulse retrigger",
 			{"Continuous", "Hardware-compatible notch"});
 		configParam<PulseTimeQuantity>(PULSE_TIME_PARAM, 0.f, 1.f, 0.5f,
-			"Pulse/retrigger time", " ms")->displayPrecision = 2;
+			"Pulse/retrigger range", "%")->displayPrecision = 0;
 		configParam(INTERNAL_KEY_PARAM, 0.f, 11.f, 0.f, "Key", "", 0.f, 1.f, 1.f)->snapEnabled = true;
 		configSwitch(INTERNAL_SCALE_PARAM, 0.f, 2.f, 0.f, "Scale", {"Major", "Minor", "Chromatic"});
 		for (int i = 0; i < 12; i++)
@@ -283,6 +295,8 @@ namespace {
 			configInput(EXT_INPUTS + i, string::f("External %c", 'A' + i));
 		configParam(STAGE_BANKS_PARAM, 1.f, 16.f, 16.f, "Number of stages",
 			" stages", 0.f, 4.f)->snapEnabled = true;
+		configButton(TIME_SYNC_DOWN_PARAM, "Selected stage timing: Sync");
+		configButton(TIME_FREE_UP_PARAM, "Selected stage timing: Free");
 		configParam(INSTRUMENT_PARAM, 0.f, 15.f, 0.f, "Instrument ID", "", 0.f, 1.f, 1.f)->snapEnabled = true;
 		configSwitch(LTD_SELECTOR_PARAM, 0.f, 4.f, 2.f, "Limited octave",
 			{"-2", "-1", "0", "+1", "+2"});
@@ -321,6 +335,12 @@ namespace {
 		configLight(SAVE_LIGHT, "Preset save armed");
 		configLight(KEY_LIGHT, "Key selection armed");
 		configLight(SCALE_LIGHT, "Scale selection armed");
+		configLight(TIME_MODE_FREE_LIGHT, "Selected stage uses Free timing");
+		configLight(TIME_MODE_SYNC_LIGHT, "Selected stage uses Sync timing");
+		static const char* flagNames[5] = {"Stop", "Sustain", "Enable", "First", "Last"};
+		for (int f = 0; f < 5; ++f)
+			configLight(HEAD_FLAG_LIGHTS + f * 8 * 3,
+				string::f("All heads %s flag", flagNames[f]));
 		midiInput.channel = -1;
 		midiOutput.channel = -1;
 		controlDivider.setDivision(16);
@@ -352,8 +372,7 @@ namespace {
 			if (engine.lastAppliedMidiType() == spacetime::MIDI_PROG_SET_PULSE_RETRIG)
 				params[PULSE_RETRIG_PARAM].setValue(engine.globals().pulseRetrig ? 1.f : 0.f);
 			if (engine.lastAppliedMidiType() == spacetime::MIDI_PROG_SET_PULSE_TIME)
-				params[PULSE_TIME_PARAM].setValue(
-					spacetime::pulseControlFromTime(engine.globals().pulseTime));
+				params[PULSE_TIME_PARAM].setValue(engine.globals().pulseTimeControl);
 			if (engine.lastAppliedMidiType() == spacetime::MIDI_PROG_SET_KEY)
 				params[INTERNAL_KEY_PARAM].setValue((float)engine.program().scaleKey().key);
 			if (engine.lastAppliedMidiType() == spacetime::MIDI_PROG_SET_SCALE)
@@ -372,19 +391,33 @@ namespace {
 				params[INSTRUMENT_PARAM].setValue((float)((id + 1) % spacetime::kInstrumentIdCount));
 			}
 			setInstrumentId((int)std::round(params[INSTRUMENT_PARAM].getValue()));
-			int selected = engine.program().selectedStage();
-			stageTimeRegistry.publishSelection(instrumentId, (uint8_t)selected,
-				engine.table().program[selected].timeSync());
-			uint32_t modeSeq = 0;
-			uint8_t modeStage = 0;
-			bool syncMode = false;
-			if (stageTimeRegistry.readMode(instrumentId, modeSeq, modeStage, syncMode) &&
-				modeSeq != lastStageTimeModeSeq[instrumentId] && modeStage < engine.stageCount()) {
-				int count = engine.program().emitSetField(spacetime::Field::TimeSync,
-					syncMode ? 1u : 0u, engine.table(), modeStage, opsBuffer, kOpsBufferLen);
-				applyOps(count);
-				lastStageTimeModeSeq[instrumentId] = modeSeq;
+			int displayedStage = -1;
+			bool displayOwnerActive = false;
+			patchedHeadsMask = 0;
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+				spacetime::HeadOut remoteOut;
+				bool present = headRegistry.headLinkCount(instrumentId, h) == 1 &&
+					headRegistry.readHeadOutput(instrumentId, h, remoteOut);
+				if (!present) {
+					prevDisplay[h] = false;
+					continue;
+				}
+				patchedHeadsMask |= (uint8_t)(1u << h);
+				if (remoteOut.display && !prevDisplay[h])
+					displayOwner = h;
+				prevDisplay[h] = remoteOut.display;
+				if (displayOwner == h && remoteOut.display) {
+					displayOwnerActive = true;
+					displayedStage = remoteOut.currentStage;
+				}
 			}
+		if (!displayOwnerActive)
+			displayOwner = -1;
+		patchedHeadsMaskForUi.store(patchedHeadsMask, std::memory_order_relaxed);
+		int selected = displayedStage >= 0 ? displayedStage :
+			clamp((int)std::round(params[INTERNAL_STAGE_PARAM].getValue()), 0, engine.stageCount() - 1);
+		engine.program().setSelected(selected);
+		params[INTERNAL_STAGE_PARAM].setValue((float)selected);
 			int controlChannel = clamp((int)std::round(params[CONTROL_CHANNEL_PARAM].getValue()), 0, 15);
 			int sliderChannel = clamp((int)std::round(params[SLIDER_CHANNEL_PARAM].getValue()), 0, 15);
 			if (sliderChannel == controlChannel) {
@@ -394,12 +427,9 @@ namespace {
 			engine.midi().setActiveHeadCount(spacetime::kMaxHeads);
 			engine.midi().controlChannel = controlChannel;
 			engine.midi().sliderChannel = sliderChannel;
-			int selectedStage = clamp((int)std::round(params[INTERNAL_STAGE_PARAM].getValue()),
-				0, engine.stageCount() - 1);
-			engine.program().setSelected(selectedStage);
-			params[INTERNAL_STAGE_PARAM].setValue((float)selectedStage);
+			int selectedStage = selected;
 			engine.globals().pulseRetrig = params[PULSE_RETRIG_PARAM].getValue() > 0.5f;
-			engine.globals().pulseTime = spacetime::pulseTimeFromControl(params[PULSE_TIME_PARAM].getValue());
+			engine.globals().pulseTimeControl = params[PULSE_TIME_PARAM].getValue();
 			spacetime::ScaleKey scaleKey = engine.program().scaleKey();
 			scaleKey.key = (uint8_t)clamp((int)std::round(params[INTERNAL_KEY_PARAM].getValue()), 0, 11);
 			scaleKey.scale = (uint8_t)clamp((int)std::round(params[INTERNAL_SCALE_PARAM].getValue()), 0, 2);
@@ -408,21 +438,45 @@ namespace {
 				engine.setExternal(i, inputs[EXT_INPUTS + i].getVoltage(), inputs[EXT_INPUTS + i].isConnected());
 
 			// These are the same dual-action IDs exported by the VCV Program.
-			if (stageStepDownTrigger.process(params[STAGE_SCROLL_DOWN_PARAM].getValue())) {
-				engine.selectRelative(-1);
+			bool scrollDown = stageStepDownTrigger.process(params[STAGE_SCROLL_DOWN_PARAM].getValue());
+			bool scrollUp = stageStepUpTrigger.process(params[STAGE_SCROLL_UP_PARAM].getValue());
+			if ((scrollDown || scrollUp) && displayOwner >= 0) {
+				displayOwner = -1;
+				++displayCancelSeq;
+				selectedStage = 0;
+				engine.program().setSelected(0);
+				params[INTERNAL_STAGE_PARAM].setValue(0.f);
+			} else {
+				if (scrollDown) engine.selectRelative(-1);
+				if (scrollUp) engine.selectRelative(+1);
 				params[INTERNAL_STAGE_PARAM].setValue((float)engine.program().selectedStage());
 			}
-			if (stageStepUpTrigger.process(params[STAGE_SCROLL_UP_PARAM].getValue())) {
-				engine.selectRelative(+1);
-				params[INTERNAL_STAGE_PARAM].setValue((float)engine.program().selectedStage());
-			}
+			auto setTimeMode = [&](bool syncMode) {
+				int count = engine.program().emitSetField(spacetime::Field::TimeSync,
+					syncMode ? 1u : 0u, engine.table(), (uint8_t)selectedStage,
+					opsBuffer, kOpsBufferLen);
+				applyOps(count);
+			};
+			if (timeFreeTrigger.process(params[TIME_FREE_UP_PARAM].getValue()))
+				setTimeMode(false);
+			if (timeSyncTrigger.process(params[TIME_SYNC_DOWN_PARAM].getValue()))
+				setTimeMode(true);
 			for (int i = 0; i < kModFieldCount; i++) {
-				if (modDownTrigger[i].process(params[kModDownParams[i]].getValue()))
-					applyOps(engine.program().emitModifier(spacetime::kMMProgramModifierFields[i], -1,
-						engine.table(), opsBuffer, kOpsBufferLen));
-				if (modUpTrigger[i].process(params[kModUpParams[i]].getValue()))
-					applyOps(engine.program().emitModifier(spacetime::kMMProgramModifierFields[i], +1,
-						engine.table(), opsBuffer, kOpsBufferLen));
+				spacetime::Field field = spacetime::kMMProgramModifierFields[i];
+				uint8_t targetMask = (displayOwner >= 0 && spacetime::headFlagBit(field))
+					? (uint8_t)(1u << displayOwner) : 0;
+				if (modDownTrigger[i].process(params[kModDownParams[i]].getValue())) {
+					int count = targetMask ? engine.program().emitHeadModifier(field, -1,
+						engine.table(), targetMask, opsBuffer, kOpsBufferLen) :
+						engine.program().emitModifier(field, -1, engine.table(), opsBuffer, kOpsBufferLen);
+					applyOps(count);
+				}
+				if (modUpTrigger[i].process(params[kModUpParams[i]].getValue())) {
+					int count = targetMask ? engine.program().emitHeadModifier(field, +1,
+						engine.table(), targetMask, opsBuffer, kOpsBufferLen) :
+						engine.program().emitModifier(field, +1, engine.table(), opsBuffer, kOpsBufferLen);
+					applyOps(count);
+				}
 			}
 			static const spacetime::PresetMode presetModes[4] = {
 				spacetime::PresetMode::Load, spacetime::PresetMode::Save,
@@ -486,11 +540,41 @@ namespace {
 		lights[RANGE_HALF_LIGHT].setBrightness(selectedWord.range() == spacetime::RANGE_HALF);
 		lights[RANGE_LTD_LIGHT].setBrightness(selectedWord.range() == spacetime::RANGE_LIMITED);
 		lights[VSOURCE_LIGHT].setBrightness(selectedWord.voltageSource());
-		lights[STOP_LIGHT].setBrightness(selectedWord.stop());
-		lights[SUSTAIN_LIGHT].setBrightness(selectedWord.sustain());
-		lights[ENABLE_LIGHT].setBrightness(selectedWord.enable());
-		lights[FIRST_LIGHT].setBrightness(selectedWord.first());
-		lights[LAST_LIGHT].setBrightness(selectedWord.last());
+		static const spacetime::Field flagFields[5] = {spacetime::Field::Stop,
+			spacetime::Field::Sustain, spacetime::Field::Enable,
+			spacetime::Field::First, spacetime::Field::Last};
+		static const int flagLights[5] = {STOP_LIGHT, SUSTAIN_LIGHT, ENABLE_LIGHT,
+			FIRST_LIGHT, LAST_LIGHT};
+		const uint32_t globalFlags[5] = {selectedWord.stop(), selectedWord.sustain(),
+			selectedWord.enable(), selectedWord.first(), selectedWord.last()};
+		uint8_t subsetRows = 0;
+		static const float headColors[8][3] = {
+			{1.f, .2f, .2f}, {.2f, .8f, .2f}, {.2f, .4f, 1.f},
+			{1.f, .8f, 0.f}, {.8f, .2f, .8f}, {.2f, .8f, .8f},
+			{1.f, .53f, .07f}, {.93f, .93f, .93f}};
+		for (int f = 0; f < 5; ++f) {
+			uint8_t bit = spacetime::headFlagBit(flagFields[f]);
+			int count = 0, flagged = 0;
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+				if (!(patchedHeadsMask & (1u << h))) continue;
+				++count;
+				if (engine.table().headFlags[selected][h] & bit) ++flagged;
+			}
+			bool all = globalFlags[f] || (count > 0 && flagged == count);
+			bool subset = !globalFlags[f] && flagged > 0 && flagged < count;
+			if (subset) subsetRows |= (uint8_t)(1u << f);
+			lights[flagLights[f]].setBrightness(all ? 1.f : 0.f);
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+				float active = subset && (patchedHeadsMask & (1u << h)) &&
+					(engine.table().headFlags[selected][h] & bit) ? 1.f : 0.f;
+				int base = HEAD_FLAG_LIGHTS + (f * spacetime::kMaxHeads + h) * 3;
+				for (int c = 0; c < 3; ++c)
+					lights[base + c].setBrightness(active * headColors[h][c]);
+			}
+		}
+	subsetFlagRowsForUi.store(subsetRows, std::memory_order_relaxed);
+		lights[TIME_MODE_FREE_LIGHT].setBrightness(selectedWord.timeSync() ? 0.f : 1.f);
+		lights[TIME_MODE_SYNC_LIGHT].setBrightness(selectedWord.timeSync() ? 1.f : 0.f);
 		lights[TSOURCE_LIGHT].setBrightness(selectedWord.timeSource());
 		lights[PULSE1_LIGHT].setBrightness(selectedWord.pulse1());
 		lights[PULSE2_LIGHT].setBrightness(selectedWord.pulse2());
@@ -668,14 +752,20 @@ namespace {
 		json_t* voltage = json_array();
 		json_t* time = json_array();
 		json_t* words = json_array();
+		json_t* flags = json_array();
 		for (int stage = 0; stage < spacetime::kMaxStages; stage++) {
 			json_array_append_new(voltage, json_real(engine.table().voltage[stage]));
 			json_array_append_new(time, json_real(engine.table().time[stage]));
 			json_array_append_new(words, json_integer(engine.table().program[stage].bits));
+			json_t* row = json_array();
+			for (int h = 0; h < spacetime::kMaxHeads; ++h)
+				json_array_append_new(row, json_integer(engine.table().headFlags[stage][h]));
+			json_array_append_new(flags, row);
 		}
 		json_object_set_new(root, "voltage", voltage);
 		json_object_set_new(root, "time", time);
 		json_object_set_new(root, "program", words);
+		json_object_set_new(root, "headFlags", flags);
 
 		json_t* presets = json_array();
 		for (int slot = 0; slot < spacetime::kPresetSlots; slot++) {
@@ -689,14 +779,20 @@ namespace {
 			json_t* pv = json_array();
 			json_t* pt = json_array();
 			json_t* pw = json_array();
+			json_t* pf = json_array();
 			for (int stage = 0; stage < spacetime::kMaxStages; stage++) {
 				json_array_append_new(pv, json_real(source.table.voltage[stage]));
 				json_array_append_new(pt, json_real(source.table.time[stage]));
 				json_array_append_new(pw, json_integer(source.table.program[stage].bits));
+				json_t* row = json_array();
+				for (int h = 0; h < spacetime::kMaxHeads; ++h)
+					json_array_append_new(row, json_integer(source.table.headFlags[stage][h]));
+				json_array_append_new(pf, row);
 			}
 			json_object_set_new(preset, "voltage", pv);
 			json_object_set_new(preset, "time", pt);
 			json_object_set_new(preset, "program", pw);
+			json_object_set_new(preset, "headFlags", pf);
 			json_array_append_new(presets, preset);
 		}
 		json_object_set_new(root, "presets", presets);
@@ -813,6 +909,7 @@ namespace {
 		json_t* voltage = json_object_get(root, "voltage");
 		json_t* time = json_object_get(root, "time");
 		json_t* words = json_object_get(root, "program");
+		json_t* flags = json_object_get(root, "headFlags");
 		for (int stage = 0; stage < spacetime::kMaxStages; stage++) {
 			json_t* value;
 			if (voltage && (value = json_array_get(voltage, stage)))
@@ -824,6 +921,13 @@ namespace {
 				if (bits < (1u << 20))
 					table.program[stage].bits = bits;
 			}
+			json_t* row = flags ? json_array_get(flags, stage) : nullptr;
+			if (row && json_is_array(row))
+				for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+					json_t* flag = json_array_get(row, h);
+					if (flag && json_is_integer(flag))
+						table.headFlags[stage][h] = (uint8_t)(json_integer_value(flag) & 0x1f);
+				}
 		}
 	}
 
@@ -852,6 +956,12 @@ namespace {
 			return;
 		timingBusRegistry.unregisterCore(instrumentId, busToken);
 		instrumentId = next;
+		displayOwner = -1;
+		++displayCancelSeq;
+		patchedHeadsMask = 0;
+		for (bool& active : prevDisplay) active = false;
+		patchedHeadsMaskForUi.store(0, std::memory_order_relaxed);
+		subsetFlagRowsForUi.store(0, std::memory_order_relaxed);
 		ownsTimingBus = timingBusRegistry.registerCore(instrumentId, busToken);
 	}
 
@@ -881,7 +991,8 @@ namespace {
 		// is precisely what the early-return above already guarantees.
 		stageTableRegistry.publishTable(instrumentId, engine.table());
 		stageTableRegistry.publishContext(instrumentId, engine.ext(), engine.globals(),
-			engine.program().scaleKey(), (uint8_t)engine.program().selectedStage());
+			engine.program().scaleKey(), (uint8_t)engine.program().selectedStage(),
+			displayOwner >= 0 ? (uint8_t)displayOwner : 0xff, displayCancelSeq);
 
 		spacetime::MetaModuleHeadMidiSnapshot midiSnapshot;
 		midiSnapshot.midiClockSeq = engine.midi().midiClockSeq;
@@ -919,6 +1030,9 @@ namespace {
 };
 
 struct SpaceTimeProgramWidget : ModuleWidget {
+	Widget* headFlagWidgets[5][spacetime::kMaxHeads] = {};
+	static constexpr float kRightShift = 10.16f;
+
 	SpaceTimeProgramWidget(SpaceTimeProgram* module) {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/Program.svg")));
@@ -942,16 +1056,20 @@ struct SpaceTimeProgramWidget : ModuleWidget {
 		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(59.5f, 15.5f)), module, SpaceTimeProgram::PULSE1_LIGHT));
 		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(71.5f, 15.5f)), module, SpaceTimeProgram::PULSE2_LIGHT));
 
-		static const float voltageX[4] = {13.f, 29.f, 45.f, 61.f};
+		static const float voltageX[5] = {7.f, 24.f, 41.f, 58.f, 75.f};
 		for (int i = 0; i < 4; i++)
-			addModifierPair(voltageX[i], 42.f, i);
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(17.5f, 42.f)), module, SpaceTimeProgram::QUANTIZE_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(33.5f, 40.f)), module, SpaceTimeProgram::SLEW1_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(33.5f, 44.f)), module, SpaceTimeProgram::SLEW2_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(49.5f, 39.f)), module, SpaceTimeProgram::RANGE_FULL_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(49.5f, 42.f)), module, SpaceTimeProgram::RANGE_HALF_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(49.5f, 45.f)), module, SpaceTimeProgram::RANGE_LTD_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(65.5f, 42.f)), module, SpaceTimeProgram::VSOURCE_LIGHT));
+			addModifierPair(voltageX[i + 1], 42.f, i);
+		addParam(createParamCentered<LEDButton>(mm2px(Vec(voltageX[0] - 3.f, 42.f)), module, SpaceTimeProgram::TIME_SYNC_DOWN_PARAM));
+		addParam(createParamCentered<LEDButton>(mm2px(Vec(voltageX[0] + 3.f, 42.f)), module, SpaceTimeProgram::TIME_FREE_UP_PARAM));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[0] + 4.5f, 39.f)), module, SpaceTimeProgram::TIME_MODE_FREE_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[0] + 4.5f, 45.f)), module, SpaceTimeProgram::TIME_MODE_SYNC_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[1] + 4.5f, 42.f)), module, SpaceTimeProgram::QUANTIZE_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[2] + 4.5f, 40.f)), module, SpaceTimeProgram::SLEW1_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[2] + 4.5f, 44.f)), module, SpaceTimeProgram::SLEW2_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[3] + 4.5f, 39.f)), module, SpaceTimeProgram::RANGE_FULL_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[3] + 4.5f, 42.f)), module, SpaceTimeProgram::RANGE_HALF_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[3] + 4.5f, 45.f)), module, SpaceTimeProgram::RANGE_LTD_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(voltageX[4] + 4.5f, 42.f)), module, SpaceTimeProgram::VSOURCE_LIGHT));
 
 		for (int i = 0; i < 5; i++) {
 			float x = 10.f + 11.f * i;
@@ -964,9 +1082,15 @@ struct SpaceTimeProgramWidget : ModuleWidget {
 		static const int modeLights[5] = {SpaceTimeProgram::STOP_LIGHT, SpaceTimeProgram::SUSTAIN_LIGHT,
 			SpaceTimeProgram::ENABLE_LIGHT, SpaceTimeProgram::FIRST_LIGHT, SpaceTimeProgram::LAST_LIGHT};
 		for (int i = 0; i < 5; i++) {
-			float x = 13.f + 13.f * i;
+			float x = 7.f + 16.f * i;
 			addModifierPair(x, 76.f, 4 + i);
 			addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(x + 4.2f, 72.f)), module, modeLights[i]));
+			for (int h = 0; h < spacetime::kMaxHeads; ++h) {
+				headFlagWidgets[i][h] = createLightCentered<SmallLight<RedGreenBlueLight>>(
+					mm2px(Vec(x + 5.5f, 73.3f + 1.5f * h)), module,
+					SpaceTimeProgram::HEAD_FLAG_LIGHTS + (i * spacetime::kMaxHeads + h) * 3);
+				addChild(headFlagWidgets[i][h]);
+			}
 		}
 
 		for (int i = 0; i < 4; i++) {
@@ -991,24 +1115,35 @@ struct SpaceTimeProgramWidget : ModuleWidget {
 		}
 
 		for (int i = 0; i < 4; i++)
-			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(84.f, 20.f + 9.5f * i)), module, SpaceTimeProgram::EXT_INPUTS + i));
-		addParam(createParamCentered<CKSS>(mm2px(Vec(84.f, 67.f)), module, SpaceTimeProgram::PULSE_RETRIG_PARAM));
-		addParam(createParamCentered<Trimpot>(mm2px(Vec(84.f, 79.5f)), module, SpaceTimeProgram::PULSE_TIME_PARAM));
-		auto idDisplay = createWidget<MetaModule::VCVTextDisplay>(mm2px(Vec(74.5f, 91.f)));
+			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(84.f + kRightShift, 20.f + 9.5f * i)), module, SpaceTimeProgram::EXT_INPUTS + i));
+		addParam(createParamCentered<CKSS>(mm2px(Vec(84.f + kRightShift, 67.f)), module, SpaceTimeProgram::PULSE_RETRIG_PARAM));
+		addParam(createParamCentered<Trimpot>(mm2px(Vec(84.f + kRightShift, 79.5f)), module, SpaceTimeProgram::PULSE_TIME_PARAM));
+		auto idDisplay = createWidget<MetaModule::VCVTextDisplay>(mm2px(Vec(74.5f + kRightShift, 91.f)));
 		idDisplay->box.size = mm2px(Vec(8.f, 8.f));
 		idDisplay->firstLightId = SpaceTimeProgram::INSTRUMENT_DISPLAY;
 		idDisplay->font = "Default_14";
 		idDisplay->color = Colors565::Black;
 		addChild(idDisplay);
-		addParam(createParamCentered<LEDButton>(mm2px(Vec(88.f, 92.f)), module,
+		addParam(createParamCentered<LEDButton>(mm2px(Vec(88.f + kRightShift, 92.f)), module,
 			SpaceTimeProgram::INSTRUMENT_UP_PARAM));
-		addParam(createParamCentered<LEDButton>(mm2px(Vec(88.f, 98.f)), module,
+		addParam(createParamCentered<LEDButton>(mm2px(Vec(88.f + kRightShift, 98.f)), module,
 			SpaceTimeProgram::INSTRUMENT_DOWN_PARAM));
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(84.f, 112.5f)), module, SpaceTimeProgram::POLY_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(84.f + kRightShift, 112.5f)), module, SpaceTimeProgram::POLY_OUTPUT));
 
-		addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(77.f, 101.f)), module, SpaceTimeProgram::MIDI_IN_LIGHT));
-		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(84.f, 101.f)), module, SpaceTimeProgram::MIDI_CLOCK_LIGHT));
-		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(91.f, 101.f)), module, SpaceTimeProgram::MIDI_OUT_LIGHT));
+		addChild(createLightCentered<SmallLight<GreenLight>>(mm2px(Vec(87.5f, 101.f)), module, SpaceTimeProgram::MIDI_IN_LIGHT));
+		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(93.5f, 101.f)), module, SpaceTimeProgram::MIDI_CLOCK_LIGHT));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(98.5f, 101.f)), module, SpaceTimeProgram::MIDI_OUT_LIGHT));
+	}
+
+	void step() override {
+		ModuleWidget::step();
+		SpaceTimeProgram* module = getModule<SpaceTimeProgram>();
+		uint8_t patched = module ? module->patchedHeadsMaskForUi.load(std::memory_order_relaxed) : 0;
+		uint8_t subset = module ? module->subsetFlagRowsForUi.load(std::memory_order_relaxed) : 0;
+		for (int f = 0; f < 5; ++f)
+			for (int h = 0; h < spacetime::kMaxHeads; ++h)
+				if (headFlagWidgets[f][h])
+					headFlagWidgets[f][h]->setVisible((subset & (1u << f)) && (patched & (1u << h)));
 	}
 
 	void appendContextMenu(Menu* menu) override {

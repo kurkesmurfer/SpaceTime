@@ -119,6 +119,7 @@ struct SpaceTimeHead : Module {
 		RUN_LIGHT,
 		HOLD_LIGHT,
 		STOPPED_LIGHT,
+		DISPLAY_LIGHT,
 		ENUMS(HEADID_LIGHT, 3),
 		LINK_LIGHT,
 		LIGHTS_LEN
@@ -137,7 +138,11 @@ struct SpaceTimeHead : Module {
 	dsp::SchmittTrigger resetButtonTrigger;
 	dsp::SchmittTrigger resetInputTrigger;
 	dsp::SchmittTrigger addrModeStrobeTrigger;
+	dsp::SchmittTrigger displayTrigger;
 	bool strobePending = false;
+	bool displayLatch = false;
+	bool displayClaimPending = false;
+	uint32_t lastDisplayCancelSeq = 0;
 
 	uint32_t busToken = headRegistry.makeToken();
 	int instrumentId = 0;
@@ -185,7 +190,7 @@ struct SpaceTimeHead : Module {
 		configParam(TIMECV_PARAM, -1.f, 1.f, 0.f, "Time CV amount", "%", 0.f, 100.f);
 		configSwitch(LOOP_PARAM, 0.f, 2.f, 1.f, "Loop mode",
 			{"One-shot", "Cycle first-last", "Full chain"});
-		configButton(DISPLAY_PARAM, "Display (reserved for Program selection feedback)");
+		configButton(DISPLAY_PARAM, "Display / select this Head for Program edits");
 		configInput(START_INPUT, "Start (pulse; Sustain gate / Enable >5 V)");
 		configInput(STOP_INPUT, "Stop (pulse)");
 		configInput(ADVANCE_INPUT, "Advance (pulse)");
@@ -204,6 +209,7 @@ struct SpaceTimeHead : Module {
 		configLight(RUN_LIGHT, "Run");
 		configLight(HOLD_LIGHT, "Hold (Sustain/Enable waiting)");
 		configLight(STOPPED_LIGHT, "Stopped");
+		configLight(DISPLAY_LIGHT, "Head selected for Program display and private flag edits");
 		configLight(HEADID_LIGHT, "Head index colour (lit while linked)");
 		configLight(LINK_LIGHT, "Linked to Core, no conflicts");
 		controlDivider.setDivision(16);
@@ -238,6 +244,7 @@ struct SpaceTimeHead : Module {
 			resetInputTrigger.process(inputs[RESET_INPUT].getVoltage());
 
 		controller.tick(table, ext, globals, scaleKey, local, args.sampleTime, out);
+		out.display = displayLatch;
 		if (ownsHead && headRegistry.headLinkCount(instrumentId, headIndex) == 1)
 			headRegistry.publishHeadOutput(instrumentId, headIndex, out);
 
@@ -252,6 +259,7 @@ struct SpaceTimeHead : Module {
 		lights[RUN_LIGHT].setBrightnessSmooth(out.runState == spacetime::RUN_RUNNING ? 1.f : 0.f, args.sampleTime);
 		lights[HOLD_LIGHT].setBrightnessSmooth(out.runState == spacetime::RUN_HOLDING ? 1.f : 0.f, args.sampleTime);
 		lights[STOPPED_LIGHT].setBrightnessSmooth(out.runState == spacetime::RUN_STOPPED ? 1.f : 0.f, args.sampleTime);
+		lights[DISPLAY_LIGHT].setBrightnessSmooth(displayLatch ? 1.f : 0.f, args.sampleTime);
 		float headBrightness = coreLink == CoreLink::Linked && !headConflict ? 1.f : 0.f;
 		static const float headColors[8][3] = {
 			{1.f, 0.12f, 0.10f}, {0.15f, 0.90f, 0.15f}, {0.15f, 0.35f, 1.f},
@@ -284,7 +292,23 @@ struct SpaceTimeHead : Module {
 		headConflict = headRegistry.headLinkCount(instrumentId, headIndex) > 1;
 
 		stageTableRegistry.readTable(instrumentId, coreValid, table);
-		stageTableRegistry.readContext(instrumentId, coreValid, ext, globals, scaleKey);
+		uint8_t displayOwner = 0xff;
+		uint32_t displayCancelSeq = 0;
+		stageTableRegistry.readContext(instrumentId, coreValid, ext, globals, scaleKey,
+			nullptr, &displayOwner, &displayCancelSeq);
+		if (displayCancelSeq != lastDisplayCancelSeq) {
+			lastDisplayCancelSeq = displayCancelSeq;
+			displayLatch = false;
+			displayClaimPending = false;
+		} else if (displayOwner == headIndex) {
+			displayClaimPending = false;
+		} else if (displayOwner != 0xff && !displayClaimPending) {
+			displayLatch = false;
+		}
+		if (displayTrigger.process(params[DISPLAY_PARAM].getValue())) {
+			displayLatch = !displayLatch;
+			displayClaimPending = displayLatch;
+		}
 
 		spacetime::MetaModuleHeadMidiSnapshot midi;
 		if (headMidiRegistry.readMidi(instrumentId, coreValid, midi)) {
@@ -407,6 +431,9 @@ struct SpaceTimeHead : Module {
 		instrumentId = nextInstrument;
 		headIndex = nextHead;
 		ownsHead = headRegistry.registerHead(instrumentId, headIndex, busToken);
+		displayLatch = false;
+		displayClaimPending = false;
+		lastDisplayCancelSeq = 0;
 		controller.reset(1);
 		table = spacetime::StageTable();
 		lastTableHeartbeat = 0;
@@ -472,6 +499,7 @@ struct SpaceTimeHeadWidget : ModuleWidget {
 		addParam(createParamCentered<Trimpot>(mm2px(Vec(10.f, 78.f)), module, SpaceTimeHead::TIMECV_PARAM));
 		addParam(createParamCentered<CKSSThree>(mm2px(Vec(25.4f, 78.f)), module, SpaceTimeHead::LOOP_PARAM));
 		addParam(createParamCentered<LEDButton>(mm2px(Vec(42.4f, 30.5f)), module, SpaceTimeHead::DISPLAY_PARAM));
+		addChild(createLightCentered<SmallLight<RedLight>>(mm2px(Vec(45.2f, 30.5f)), module, SpaceTimeHead::DISPLAY_LIGHT));
 		addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(41.f, 78.f)), module, SpaceTimeHead::TIME_MULT_PARAM));
 
 		static const int inputIds[8] = {

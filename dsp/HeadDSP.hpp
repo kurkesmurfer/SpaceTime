@@ -63,7 +63,6 @@ enum LoopMode {
 
 static const float kGateThreshold = 1.f;     // start/stop/advance/strobe gates
 static const float kEnableThreshold = 5.f;   // enable: START > 5 V (manual)
-static const float kDefaultPulseTime = 1e-3f; // ALL/EOC default and P1/P2 gap, seconds
 static const float kMinInterval = 1e-4f;     // clamp for interval time
 // Hardware-verified (Peet, 2026-07-11): P1/P2 RETRIGGER per stage — between
 // two consecutive flagged stages the gate drops for a short configurable
@@ -153,11 +152,12 @@ struct HeadOut {             // per-tick outputs
 	uint8_t currentStage;    // global stage index
 	float phase;             // 0..1 within the interval
 	uint8_t runState;        // RunState (Chain.hpp): green/yellow/red
+	bool display;            // MetaModule Head requests PROGRAM display/target
 
 	HeadOut()
 		: cv(0.f), timeOut(0.f), ref(10.f), pulse1(false), pulse2(false),
 		  allPulse(false), eoc(false), currentStage(0), phase(0.f),
-		  runState(RUN_STOPPED) {}
+		  runState(RUN_STOPPED), display(false) {}
 };
 
 // ---- The Function Generator core ---------------------------------------------------
@@ -191,7 +191,7 @@ public:
 		prevContStage_ = -1;
 		headId_ = 0;
 		pulseRetrigEnabled_ = true;
-		pulseTime_ = kDefaultPulseTime;
+		pulseTimeControl_ = 0.5f;
 	}
 
 	// One control tick of dt seconds.
@@ -205,7 +205,7 @@ public:
 		retrig1_ = std::fmax(0.f, retrig1_ - dt);
 		retrig2_ = std::fmax(0.f, retrig2_ - dt);
 		pulseRetrigEnabled_ = g.pulseRetrig;
-		pulseTime_ = std::fmax(0.0001f, std::fmin(0.015f, g.pulseTime));
+		pulseTimeControl_ = std::fmax(0.f, std::fmin(1.f, g.pulseTimeControl));
 		if (!pulseRetrigEnabled_)
 			retrig1_ = retrig2_ = 0.f;
 
@@ -231,8 +231,9 @@ public:
 		if (cfg.continuous) {
 			int s = addressToStage(addr, table.count, g);
 			if (s != prevContStage_) {
-				fireAll();
-				pulseRetrig(table, stage_, s);
+				float pulseTime = pulseTimeForStage(table, ext, cfg, in, s);
+				fireAll(pulseTime);
+				pulseRetrig(table, stage_, s, pulseTime);
 				prevContStage_ = s;
 			}
 			stage_ = s;
@@ -252,11 +253,11 @@ public:
 		if (cfg.loopMode != LOOP_ONESHOT)
 			oneShotComplete_ = false;
 		if (in.reset) {
-			enterStage(table, resetStage(table, cfg.loopMode, stage_, headId_));
+			enterStage(table, resetStage(table, cfg.loopMode, stage_, headId_), ext, cfg, in);
 			oneShotComplete_ = false;
 		}
 		if (strobeEdge) {
-			enterStage(table, addressToStage(addr, table.count, g));
+			enterStage(table, addressToStage(addr, table.count, g), ext, cfg, in);
 			oneShotComplete_ = false;
 		}
 		if (stopEdge) {
@@ -268,11 +269,11 @@ public:
 		// Stop is authoritative if Start and Stop arrive in the same DSP tick.
 		if (startEdge && !stopEdge) {
 			if (oneShotComplete_ && cfg.loopMode == LOOP_ONESHOT) {
-				enterStage(table, resetStage(table, cfg.loopMode, stage_, headId_));
+				enterStage(table, resetStage(table, cfg.loopMode, stage_, headId_), ext, cfg, in);
 				oneShotComplete_ = false;
 			}
 			else if (stoppedOnStop_) {
-				advance(table, cfg.loopMode, cfg.direction, headId_);  // release the stop stage
+				advance(table, cfg.loopMode, cfg.direction, headId_, ext, cfg, in);  // release the stop stage
 				stoppedOnStop_ = false;
 			}
 			running_ = true;
@@ -285,7 +286,7 @@ public:
 			// MARF Step is a direct manual traversal control: First/Last flags
 			// bound clocked sequences, but must not prevent stepping into a
 			// neighbouring region. Direction still applies.
-			advance(table, LOOP_FULL_CHAIN, cfg.direction, headId_);
+			advance(table, LOOP_FULL_CHAIN, cfg.direction, headId_, ext, cfg, in);
 			stoppedOnStop_ = false;
 			oneShotComplete_ = false;
 			if (running_)
@@ -307,19 +308,19 @@ public:
 			else if (w.sustain() && in.start < kGateThreshold) {
 				// Sustain hold (interval end): released by the falling gate.
 				holding_ = false;
-				advance(table, cfg.loopMode, cfg.direction, headId_);
+				advance(table, cfg.loopMode, cfg.direction, headId_, ext, cfg, in);
 				checkEnable(table, in, headId_);
 			}
 		}
 		else if (running_) {
 			if (cfg.clkExt) {
-				progressExtClock(table, in, cfg, clockEdge, dt, headId_);
+				progressExtClock(table, ext, in, cfg, clockEdge, dt, headId_);
 			}
 			else {
 				phase_ += dt / T;
 				int guard = 0;
 				while (phase_ >= 1.f && running_ && !holding_ && guard++ <= kMaxStages)
-					endOfStage(table, in, cfg.direction, cfg.loopMode, headId_);
+					endOfStage(table, ext, in, cfg, cfg.direction, cfg.loopMode, headId_);
 			}
 		}
 
@@ -374,7 +375,7 @@ private:
 	int prevContStage_;
 	uint8_t headId_;
 	bool pulseRetrigEnabled_;
-	float pulseTime_;
+	float pulseTimeControl_;
 
 	static bool edge(bool now, bool& prev) {
 		bool e = now && !prev;
@@ -389,8 +390,8 @@ private:
 		return rng_;
 	}
 
-	void fireAll() { allTimer_ = pulseTime_; }
-	void fireEoc() { eocTimer_ = pulseTime_; }
+	void fireAll(float duration) { allTimer_ = duration; }
+	void fireEoc(float duration) { eocTimer_ = duration; }
 
 	// REGIONAL bounds (hardware, cf. multiple First/Last pairs): the cycle is
 	// bounded by the First at/below and the Last at/above the head's CURRENT
@@ -446,31 +447,62 @@ private:
 	// Retrigger notch: when leaving a flagged stage for another flagged stage
 	// (incl. re-entering the same stage on a wrap), drop the gate briefly so
 	// each stage produces a fresh edge (hardware-verified behaviour).
-	void pulseRetrig(const StageTable& t, int oldStage, int newStage) {
+	void pulseRetrig(const StageTable& t, int oldStage, int newStage, float duration) {
 		if (!pulseRetrigEnabled_)
 			return;
 		if (oldStage < 0 || oldStage >= t.count || newStage < 0 || newStage >= t.count)
 			return;
 		if (t.program[oldStage].pulse1() && t.program[newStage].pulse1())
-			retrig1_ = pulseTime_;
+			retrig1_ = duration;
 		if (t.program[oldStage].pulse2() && t.program[newStage].pulse2())
-			retrig2_ = pulseTime_;
+			retrig2_ = duration;
 	}
 
-	void enterStage(const StageTable& t, int s) {
+	static float clockPulsesForStage(const StageTable& t, const HeadConfig& cfg, int s) {
+		static const float quarterNotes[9] = {
+			16.f, 8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f
+		};
+		const bool stageSync = t.program[s].timeSync();
+		const int idx = stageSync ? (int)timeDivisionIndex(t.time[s]) : 4;
+		const int headIdx = cfg.clkDivIndex <= 8 ? cfg.clkDivIndex : 4;
+		if (stageSync) {
+			const float sourcePulsesPerQuarter = cfg.clockSource == 2 ? 24.f : 1.f;
+			return quarterNotes[headIdx] * quarterNotes[idx] * sourcePulsesPerQuarter;
+		}
+		if (headIdx <= 4)
+			return (float)(1 << (4 - headIdx));
+		return 1.f / (float)(1 << (headIdx - 4));
+	}
+
+	float pulseTimeForStage(const StageTable& t, const ExtInputs& ext,
+			const HeadConfig& cfg, const HeadSignals& in, int s) const {
+		float duration = intervalTime(t, ext, cfg, in, s);
+		if (cfg.clkExt) {
+			float clockDuration = clockPeriod_ * clockPulsesForStage(t, cfg, s) *
+				clampTimeMultiplier(cfg.timeMultiplier);
+			if (clockDuration > 0.f)
+				duration = clockDuration;
+		}
+		return pulseTimeFromControl(pulseTimeControl_, duration);
+	}
+
+	void enterStage(const StageTable& t, int s, const ExtInputs& ext,
+			const HeadConfig& cfg, const HeadSignals& in) {
 		if (s < 0) s = 0;
 		if (s > t.count - 1) s = t.count - 1;
-		pulseRetrig(t, stage_, s);
+		float pulseTime = pulseTimeForStage(t, ext, cfg, in, s);
+		pulseRetrig(t, stage_, s, pulseTime);
 		stage_ = s;
 		phase_ = 0.f;
 		holding_ = false;
 		enableWait_ = false;
-		fireAll();
+		fireAll(pulseTime);
 	}
 
 	// One step in the given direction within the CURRENT region; handles
 	// wraps, bounces, EOC.
-	void advance(const StageTable& t, uint8_t loopMode, uint8_t dir, uint8_t headId) {
+	void advance(const StageTable& t, uint8_t loopMode, uint8_t dir, uint8_t headId,
+			const ExtInputs& ext, const HeadConfig& cfg, const HeadSignals& in) {
 		int lo, hi;
 		loopBounds(t, loopMode, stage_, headId, lo, hi);
 		int span = hi - lo + 1;
@@ -480,20 +512,20 @@ private:
 				next = stage_ - 1;
 				if (next < lo) {
 					next = hi;
-					fireEoc();
+					fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 				}
 				break;
 			case DIR_PENDULUM:
 				if (span == 1) {
 					next = lo;
-					fireEoc();
+					fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 					break;
 				}
 				if (pendulumFwd_) {
 					next = stage_ + 1;
 					if (next >= hi) {
 						pendulumFwd_ = false;
-						fireEoc();
+						fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 						// Q5: without endpoint repeat the bounce lands ON the
 						// endpoint and reverses from there next step.
 						next = kBehaviour.pendulumRepeatsEndpoints ? hi : (next > hi ? hi : next);
@@ -503,7 +535,7 @@ private:
 					next = stage_ - 1;
 					if (next <= lo) {
 						pendulumFwd_ = true;
-						fireEoc();
+						fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 						next = kBehaviour.pendulumRepeatsEndpoints ? lo : (next < lo ? lo : next);
 					}
 				}
@@ -520,11 +552,11 @@ private:
 				next = stage_ + 1;
 				if (next > hi) {
 					next = lo;
-					fireEoc();
+					fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 				}
 				break;
 		}
-		enterStage(t, next);
+		enterStage(t, next, ext, cfg, in);
 	}
 
 	void checkEnable(const StageTable& t, const HeadSignals& in, uint8_t headId) {
@@ -536,8 +568,8 @@ private:
 	}
 
 	// The current stage's interval has completed (phase_ >= 1).
-	void endOfStage(const StageTable& t, const HeadSignals& in,
-	                uint8_t dir, uint8_t loopMode, uint8_t headId) {
+	void endOfStage(const StageTable& t, const ExtInputs& ext, const HeadSignals& in,
+			const HeadConfig& cfg, uint8_t dir, uint8_t loopMode, uint8_t headId) {
 		int lo, hi;
 		loopBounds(t, loopMode, stage_, headId, lo, hi);
 		ProgramWord w = stageWord(t, stage_, headId);
@@ -546,7 +578,7 @@ private:
 			running_ = false;
 			stoppedOnStop_ = true;
 			phase_ = 1.f;
-			fireEoc();
+			fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 			return;
 		}
 		if (w.sustain() && in.start >= kGateThreshold) {
@@ -560,18 +592,18 @@ private:
 			running_ = false;
 			oneShotComplete_ = true;
 			phase_ = 1.f;
-			fireEoc();
+			fireEoc(pulseTimeForStage(t, ext, cfg, in, stage_));
 			return;
 		}
 		float over = phase_ - 1.f;
-		advance(t, loopMode, dir, headId);
+		advance(t, loopMode, dir, headId, ext, cfg, in);
 		phase_ = (over > 0.f && over < 1.f) ? over : 0.f;  // carry overshoot
 		checkEnable(t, in, headId);
 	}
 
 	// External clock: divisions count edges; multiplications subdivide the
 	// measured period.
-	void progressExtClock(const StageTable& t, const HeadSignals& in,
+	void progressExtClock(const StageTable& t, const ExtInputs& ext, const HeadSignals& in,
 	                      const HeadConfig& cfg, bool clockEdge, float dt, uint8_t headId) {
 		clockTimer_ += dt;
 		subTimer_ += dt;
@@ -592,23 +624,13 @@ private:
 			clockPeriod_ = clockTimer_;
 			clockTimer_ = 0.f;
 		}
-		static const float quarterNotes[9] = {
-			16.f, 8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f
-		};
-		float sourcePulsesPerQuarter = cfg.clockSource == 2 ? 24.f : 1.f;
-		float pulses;
-		if (stageSync)
-			pulses = quarterNotes[headIdx] * quarterNotes[idx] * sourcePulsesPerQuarter;
-		else if (headIdx <= 4)
-			pulses = (float)(1 << (4 - headIdx));
-		else
-			pulses = 1.f / (float)(1 << (headIdx - 4));
+		float pulses = clockPulsesForStage(t, cfg, stage_);
 		float multiplier = clampTimeMultiplier(cfg.timeMultiplier);
 		float duration = clockPeriod_ * pulses * multiplier;
 		if (stageSync && multiplier == 1.f && pulses >= 1.f && pulses == std::floor(pulses)) {
 				if (clockEdge && ++edgeCount_ >= (int)pulses) {
 					edgeCount_ = 0;
-					endOfStage(t, in, cfg.direction, cfg.loopMode, headId);
+					endOfStage(t, ext, in, cfg, cfg.direction, cfg.loopMode, headId);
 					phase_ = 0.f;
 				}
 				if (clockPeriod_ > 0.f)
@@ -620,14 +642,14 @@ private:
 				int divide = 1 << (4 - headIdx);
 				if (clockEdge && ++edgeCount_ >= divide) {
 					edgeCount_ = 0;
-					endOfStage(t, in, cfg.direction, cfg.loopMode, headId);
+					endOfStage(t, ext, in, cfg, cfg.direction, cfg.loopMode, headId);
 					phase_ = 0.f;
 				}
 				phase_ = std::fmin(1.f, ((float)edgeCount_ * clockPeriod_ + clockTimer_) / duration);
 			} else {
 				if (clockEdge) {
 					subTimer_ = 0.f;
-					endOfStage(t, in, cfg.direction, cfg.loopMode, headId);
+					endOfStage(t, ext, in, cfg, cfg.direction, cfg.loopMode, headId);
 					phase_ = 0.f;
 				} else {
 					phase_ = std::fmin(1.f, subTimer_ / duration);
@@ -638,7 +660,7 @@ private:
 				int guard = 0;
 				while (subTimer_ >= duration && running_ && !holding_ && guard++ <= 256) {
 					subTimer_ -= duration;
-					endOfStage(t, in, cfg.direction, cfg.loopMode, headId);
+					endOfStage(t, ext, in, cfg, cfg.direction, cfg.loopMode, headId);
 				}
 				phase_ = std::fmin(1.f, subTimer_ / duration);
 		}

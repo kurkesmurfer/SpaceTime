@@ -5,27 +5,35 @@ from __future__ import annotations
 
 import base64
 import io
+import shutil
+import subprocess
+import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 try:
     import cairosvg
     _HAS_CAIROSVG = True
-except OSError:
+except (ImportError, OSError):
     cairosvg = None
     _HAS_CAIROSVG = False
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageColor, ImageDraw, ImageFont
+    _HAS_PIL = True
+except ImportError:
+    Image = ImageColor = ImageDraw = ImageFont = None
+    _HAS_PIL = False
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT_DIR = ROOT.parent / "vcv" / "res" / "fonts"
 SUPERSAMPLE = 8
 PANELS = {
-    "Program": (171, 240),
+    "Program": (190, 240),
     "TimingMonitor": (114, 240),
     "Head": (95, 240),
     "Stage4": (95, 240),
-    "StageTime": (76, 240),
     "Midi": (114, 240),
     "ProbeCore": (76, 240),
     "ProbeRemote": (76, 240),
@@ -86,6 +94,25 @@ def render(name: str, target_size: tuple[int, int]) -> None:
         encoded = base64.b64encode(linked.read_bytes()).decode("ascii")
         element.set(href_key, f"data:image/svg+xml;base64,{encoded}")
 
+    # Minimal build hosts may have ImageMagick without CairoSVG/Pillow. In
+    # that case let its SVG renderer draw the complete panel (including text)
+    # and still emit the same native panel dimensions.
+    if not _HAS_PIL:
+        magick = shutil.which("magick")
+        if not magick:
+            raise RuntimeError("Panel rendering needs CairoSVG/Pillow or ImageMagick")
+        target = ROOT / "assets" / f"{name}.png"
+        with tempfile.TemporaryDirectory(prefix="spacetime-panel-") as temp_dir:
+            temp_svg = Path(temp_dir) / f"{name}.svg"
+            tree.write(temp_svg, encoding="utf-8", xml_declaration=True)
+            font = FONTS[("Barlow Condensed", "600")]
+            subprocess.run([
+                magick, "-density", "600", "-font", str(font), str(temp_svg),
+                "-resize", f"{target_size[0]}x{target_size[1]}!", str(target),
+            ], check=True)
+        print(f"Rendered {name}: {target_size[0]}x{target_size[1]} (ImageMagick fallback)")
+        return
+
     for element in list(tree.iter()):
         if element.tag.rsplit("}", 1)[-1] != "text":
             continue
@@ -117,7 +144,6 @@ def render(name: str, target_size: tuple[int, int]) -> None:
     else:
         # No cairo in the environment; rasterize the XML background with
         # ImageMagick. The text overlay below is applied by PIL regardless.
-        import subprocess, tempfile
         with tempfile.NamedTemporaryFile(suffix=".svg", delete=False) as f:
             f.write(background)
             bg_path = f.name
@@ -159,7 +185,12 @@ def render(name: str, target_size: tuple[int, int]) -> None:
 
 
 def main() -> None:
-    for name, size in PANELS.items():
+    names = sys.argv[1:] or list(PANELS)
+    unknown = set(names) - set(PANELS)
+    if unknown:
+        raise SystemExit(f"Unknown panel(s): {', '.join(sorted(unknown))}")
+    for name in names:
+        size = PANELS[name]
         render(name, size)
 
 

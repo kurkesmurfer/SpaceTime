@@ -21,14 +21,8 @@ constexpr float COL_X0 = 9.4f, COL_PITCH = 11.f;
 constexpr float VSLIDER_Y = 33.f;
 constexpr float ANNOTATION_Y = 47.8f;
 constexpr float DOTS_Y0 = 62.5f;
-constexpr float INTERVAL_HEADING_Y = 74.5f;
 constexpr float DURATION_Y = 80.5f;
 constexpr float TSLIDER_Y = 97.25f;
-constexpr float STAGE_LABEL_Y = 114.5f;
-// Keep the scale legends halfway between the grouping borders and the
-// outer slider columns, so the border strokes cannot run through the text.
-constexpr float LEFT_X = 6.2f;
-constexpr float RIGHT_X = 45.1f;
 } // namespace Layout4
 
 struct Stage4 : Module {
@@ -417,29 +411,6 @@ struct Stage4Widget : ModuleWidget {
 		setPanel(spacetime::createThemedPanel(
 			asset::plugin(pluginInstance, "res/Stage4-light.svg"),
 			asset::plugin(pluginInstance, "res/Stage4.svg")));
-
-#ifndef METAMODULE
-		spacetime::addHeaderLockup(this, 50.8f, "Stage4", 18.40f);
-		spacetime::addSubtitle(this, 25.4f, 10.2f, "STAGE BLOCK");
-		spacetime::addSectionHeading(this, 25.4f, 15.8f, "OUTPUT VOLTAGE");
-		spacetime::addMicroLabel(this, 25.4f, 69.5f, "EDIT / HEADS");
-		spacetime::addSectionHeading(this, 25.4f, INTERVAL_HEADING_Y, "INTERVAL TIME");
-		{
-			static const char* quart[4] = {"D", "C", "B", "A"};
-			for (int i = 0; i < 4; i++) {
-				spacetime::addMicroLabel(this, LEFT_X, 22.5f + 6.f * i, quart[i]);
-				spacetime::addMicroLabel(this, LEFT_X, 86.75f + 6.f * i, quart[i]);
-			}
-		}
-		spacetime::addMicroLabel(this, RIGHT_X, 21.f, "10");
-		spacetime::addMicroLabel(this, RIGHT_X, 45.f, "0");
-		spacetime::addMicroLabel(this, RIGHT_X, 85.25f, "30");
-		spacetime::addMicroLabel(this, RIGHT_X, 109.25f, "2");
-		for (int s = 0; s < 4; s++)
-			spacetime::addKnobLabel(this, COL_X0 + COL_PITCH * s, STAGE_LABEL_Y,
-				string::f("%d", s + 1));
-		spacetime::addManufacturerWordmark(this, 50.8f);
-#endif
 
 		for (int s = 0; s < 4; s++) {
 			float x = COL_X0 + COL_PITCH * s;

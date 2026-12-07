@@ -197,7 +197,7 @@ struct SpaceTimeProgram : Module {
 		configSwitch(PULSE_RETRIG_PARAM, 0.f, 1.f, 1.f, "Pulse retrigger",
 			{"Continuous", "Hardware-compatible notch"});
 		configParam<PulseTimeQuantity>(PULSE_TIME_PARAM, 0.f, 1.f, 0.5f,
-			"Pulse/retrigger time", " ms")->displayPrecision = 2;
+			"Pulse/retrigger range", "%")->displayPrecision = 0;
 		configParam(KEY_PARAM, 0.f, 11.f, 0.f, "Key", "", 0.f, 1.f, 1.f)->snapEnabled = true;
 		configSwitch(SCALE_PARAM, 0.f, 2.f, 0.f, "Scale", {"Major", "Minor", "Chromatic"});
 		configButton(BULK_PARAM, "Arm bulk edit (next modifier applies to all stages)");
@@ -313,7 +313,7 @@ struct SpaceTimeProgram : Module {
 			engine.program().setSelected(selectedStage);
 			params[STAGE_PARAM].setValue((float)selectedStage);
 			engine.globals().pulseRetrig = params[PULSE_RETRIG_PARAM].getValue() > 0.5f;
-			engine.globals().pulseTime = spacetime::pulseTimeFromControl(params[PULSE_TIME_PARAM].getValue());
+			engine.globals().pulseTimeControl = params[PULSE_TIME_PARAM].getValue();
 			spacetime::ScaleKey scaleKey = engine.program().scaleKey();
 			scaleKey.key = (uint8_t)clamp((int)std::round(params[KEY_PARAM].getValue()), 0, 11);
 			scaleKey.scale = (uint8_t)clamp((int)std::round(params[SCALE_PARAM].getValue()), 0, 2);

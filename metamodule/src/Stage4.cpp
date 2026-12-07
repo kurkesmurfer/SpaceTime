@@ -199,6 +199,8 @@ struct SpaceTimeStage4 : Module {
 			segment.time[s] = params[TIME_PARAMS + s].getValue();
 			int stage = bankIndex * spacetime::kStagesPerBlock + s;
 			segment.program[s] = stage < table.count ? table.program[stage] : spacetime::ProgramWord();
+			for (int h = 0; h < spacetime::kMaxHeads; ++h)
+				segment.headFlags[s][h] = stage < table.count ? table.headFlags[stage][h] : 0;
 		}
 		if (!ownsBank)
 			ownsBank = stageBankRegistry.tryClaimBank(instrumentId, bankIndex, busToken);

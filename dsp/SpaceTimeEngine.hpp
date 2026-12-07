@@ -269,7 +269,7 @@ private:
 				globals_.pulseRetrig = event.index != 0;
 				break;
 			case MIDI_PROG_SET_PULSE_TIME:
-				globals_.pulseTime = pulseTimeFromControl(event.fvalue);
+				globals_.pulseTimeControl = std::fmax(0.f, std::fmin(1.f, event.fvalue));
 				break;
 			case MIDI_PROG_SLIDER:
 				if (event.index < table_.count)

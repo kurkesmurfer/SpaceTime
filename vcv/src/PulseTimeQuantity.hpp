@@ -3,14 +3,15 @@
 #include "plugin.hpp"
 #include "../../dsp/Chain.hpp"
 
-// Shows the normalized knob as the actual pulse time while preserving the
-// piecewise-logarithmic control curve in the stored 0..1 parameter.
+// Pulse duration is stage-relative and therefore differs across Heads. Show
+// the normalized range control instead of pretending there is one absolute ms
+// value for the whole module.
 struct PulseTimeQuantity : rack::engine::ParamQuantity {
 	float getDisplayValue() override {
-		return spacetime::pulseTimeFromControl(getValue()) * 1000.f;
+		return getValue() * 100.f;
 	}
 
 	void setDisplayValue(float value) override {
-		setValue(spacetime::pulseControlFromTime(value * 0.001f));
+		setValue(value * 0.01f);
 	}
 };
